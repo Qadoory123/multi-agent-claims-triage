@@ -1,0 +1,186 @@
+"""LangGraph wiring: planner, parallel workers, judge, human gate.
+
+The graph pauses at the human approval gate with a LangGraph interrupt
+whenever the judge escalates. Nothing is final for an escalated case until
+a human resumes the graph with a decision. Low-risk cases finish without
+pausing. State is checkpointed in memory, which suits a demo session; a
+deployment would swap in a persistent checkpointer.
+"""
+
+from __future__ import annotations
+
+import operator
+from typing import Annotated, TypedDict
+
+from langgraph.checkpoint.memory import InMemorySaver
+from langgraph.checkpoint.serde.jsonplus import JsonPlusSerializer
+from langgraph.graph import END, START, StateGraph
+from langgraph.types import Command, interrupt
+
+from .judge import judge_case
+from .models import (
+    ClaimCase,
+    ClaimType,
+    Decision,
+    Document,
+    Finding,
+    HumanAction,
+    HumanDecision,
+    Judgement,
+    Plan,
+    Policy,
+    PriorClaim,
+    Route,
+    Severity,
+)
+from .planner import plan_case
+from .workers import WORKERS
+
+
+class TriageState(TypedDict, total=False):
+    case: ClaimCase
+    plan: Plan
+    findings: Annotated[list[Finding], operator.add]
+    judgement: Judgement
+    human_decision: HumanDecision
+    final_status: str
+    audit_log: Annotated[list[str], operator.add]
+
+
+def _planner_node(state: TriageState) -> TriageState:
+    plan = plan_case(state["case"])
+    return {
+        "plan": plan,
+        "audit_log": [f"planner routed case as {plan.route.value}: {'; '.join(plan.reasons)}"],
+    }
+
+
+def _make_worker_node(name: str):
+    def node(state: TriageState) -> TriageState:
+        findings = WORKERS[name](state["case"])
+        signals = ", ".join(f.signal for f in findings)
+        return {"findings": findings, "audit_log": [f"{name} worker: {signals}"]}
+
+    return node
+
+
+def _judge_node(state: TriageState) -> TriageState:
+    judgement = judge_case(state["plan"].route, state.get("findings", []))
+    return {
+        "judgement": judgement,
+        "audit_log": [
+            f"judge decided {judgement.decision.value} "
+            f"(risk score {judgement.risk_score})"
+        ],
+    }
+
+
+def _route_after_judge(state: TriageState) -> str:
+    if state["judgement"].decision is Decision.ESCALATE_TO_HUMAN:
+        return "human_gate"
+    return "finalise"
+
+
+def _human_gate_node(state: TriageState) -> TriageState:
+    judgement = state["judgement"]
+    payload = interrupt(
+        {
+            "case_id": state["case"].case_id,
+            "decision": judgement.decision.value,
+            "risk_score": judgement.risk_score,
+            "rationale": judgement.rationale,
+            "findings": [
+                {
+                    "worker": f.worker,
+                    "signal": f.signal,
+                    "severity": f.severity.value,
+                    "evidence": f.evidence,
+                }
+                for f in state.get("findings", [])
+            ],
+            "allowed_actions": [a.value for a in HumanAction],
+        }
+    )
+    decision = HumanDecision.from_payload(payload)
+    return {
+        "human_decision": decision,
+        "audit_log": [f"human reviewer {decision.reviewer} chose {decision.action.value}"],
+    }
+
+
+def _finalise_node(state: TriageState) -> TriageState:
+    human = state.get("human_decision")
+    if human is not None:
+        status = {
+            HumanAction.APPROVE: "approved_by_human",
+            HumanAction.REJECT: "rejected_by_human",
+            HumanAction.REQUEST_DOCUMENTS: "documents_requested_by_human",
+        }[human.action]
+    elif state["judgement"].decision is Decision.REQUEST_DOCUMENTS:
+        status = "documents_requested"
+    else:
+        status = "recommend_approve"
+    return {"final_status": status, "audit_log": [f"final status: {status}"]}
+
+
+def build_graph(checkpointer=None):
+    """Build and compile the triage graph.
+
+    Pass a checkpointer to control where paused state lives. The default
+    is in-memory, so a paused case survives only for the process lifetime.
+    """
+    builder = StateGraph(TriageState)
+    builder.add_node("planner", _planner_node)
+    for name in WORKERS:
+        builder.add_node(f"{name}_worker", _make_worker_node(name))
+    builder.add_node("judge", _judge_node)
+    builder.add_node("human_gate", _human_gate_node)
+    builder.add_node("finalise", _finalise_node)
+
+    builder.add_edge(START, "planner")
+    for name in WORKERS:
+        builder.add_edge("planner", f"{name}_worker")
+        builder.add_edge(f"{name}_worker", "judge")
+    builder.add_conditional_edges(
+        "judge", _route_after_judge, {"human_gate": "human_gate", "finalise": "finalise"}
+    )
+    builder.add_edge("human_gate", "finalise")
+    builder.add_edge("finalise", END)
+    if checkpointer is None:
+        # Register the pipeline's own types so checkpointing them is
+        # explicit instead of relying on permissive deserialisation.
+        allowed = [
+            (cls.__module__, cls.__name__)
+            for cls in (
+                ClaimCase,
+                ClaimType,
+                Decision,
+                Document,
+                Finding,
+                HumanAction,
+                HumanDecision,
+                Judgement,
+                Plan,
+                Policy,
+                PriorClaim,
+                Route,
+                Severity,
+            )
+        ]
+        checkpointer = InMemorySaver(
+            serde=JsonPlusSerializer(allowed_msgpack_modules=allowed)
+        )
+    return builder.compile(checkpointer=checkpointer)
+
+
+def run_case(graph, case: ClaimCase, thread_id: str | None = None) -> dict:
+    """Run one case. Escalated cases return with an ``__interrupt__`` entry."""
+    config = {"configurable": {"thread_id": thread_id or case.case_id}}
+    return graph.invoke({"case": case}, config=config)
+
+
+def resume_case(graph, case_id: str, action: str, reviewer: str, note: str = "") -> dict:
+    """Resume a paused case with the human decision."""
+    config = {"configurable": {"thread_id": case_id}}
+    payload = {"action": action, "reviewer": reviewer, "note": note}
+    return graph.invoke(Command(resume=payload), config=config)
