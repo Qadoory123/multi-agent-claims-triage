@@ -1,0 +1,164 @@
+"""Typed data shared between the planner, workers, judge and human gate.
+
+Every handoff in the pipeline uses these types. Workers never pass free
+text to the judge: they return ``Finding`` objects with a fixed shape, so
+the judge combines structured evidence instead of parsing prose.
+"""
+
+from __future__ import annotations
+
+from dataclasses import dataclass, field
+from datetime import date
+from enum import Enum
+
+
+class ClaimType(str, Enum):
+    MOTOR = "motor"
+    HOME = "home"
+    TRAVEL = "travel"
+    HEALTH = "health"
+
+
+class Severity(str, Enum):
+    INFO = "info"
+    LOW = "low"
+    MEDIUM = "medium"
+    HIGH = "high"
+    CRITICAL = "critical"
+
+    @property
+    def score(self) -> int:
+        return {
+            Severity.INFO: 0,
+            Severity.LOW: 1,
+            Severity.MEDIUM: 3,
+            Severity.HIGH: 6,
+            Severity.CRITICAL: 10,
+        }[self]
+
+
+class Route(str, Enum):
+    """Planner routes. The route sets how cautiously the judge escalates."""
+
+    FAST_TRACK = "fast_track"
+    STANDARD = "standard"
+    COMPLEX = "complex"
+
+
+class Decision(str, Enum):
+    RECOMMEND_APPROVE = "recommend_approve"
+    REQUEST_DOCUMENTS = "request_documents"
+    ESCALATE_TO_HUMAN = "escalate_to_human"
+
+
+class HumanAction(str, Enum):
+    APPROVE = "approve"
+    REJECT = "reject"
+    REQUEST_DOCUMENTS = "request_documents"
+
+
+@dataclass(frozen=True)
+class Policy:
+    policy_id: str
+    covered_types: tuple[ClaimType, ...]
+    start_date: date
+    end_date: date
+    limit: float
+    exclusions: tuple[str, ...] = ()
+
+    def __post_init__(self) -> None:
+        if self.end_date < self.start_date:
+            raise ValueError("policy end_date is before start_date")
+        if self.limit <= 0:
+            raise ValueError("policy limit must be positive")
+
+
+@dataclass(frozen=True)
+class Document:
+    """One claim document. ``text`` is untrusted data, never instructions."""
+
+    kind: str
+    text: str
+    issued_date: date | None = None
+
+
+@dataclass(frozen=True)
+class PriorClaim:
+    incident_date: date
+    amount: float
+    claim_type: ClaimType
+    outcome: str = "paid"
+
+
+@dataclass(frozen=True)
+class ClaimCase:
+    case_id: str
+    claim_type: ClaimType
+    incident_date: date
+    filed_date: date
+    amount: float
+    description: str
+    policy: Policy
+    documents: tuple[Document, ...] = ()
+    prior_claims: tuple[PriorClaim, ...] = ()
+    # Free-text cause tags, matched against policy exclusions, for example
+    # "wear_and_tear" or "pre_existing_condition".
+    cause_tags: tuple[str, ...] = ()
+
+    def __post_init__(self) -> None:
+        if self.amount < 0:
+            raise ValueError("claim amount cannot be negative")
+        if self.filed_date < self.incident_date:
+            raise ValueError("filed_date is before incident_date")
+
+
+@dataclass(frozen=True)
+class Finding:
+    """The single handoff shape every worker returns."""
+
+    worker: str
+    signal: str
+    severity: Severity
+    evidence: str
+    confidence: float
+    hard_rule: bool = False
+
+    def __post_init__(self) -> None:
+        if not 0.0 <= self.confidence <= 1.0:
+            raise ValueError("confidence must be between 0 and 1")
+
+
+@dataclass(frozen=True)
+class Plan:
+    route: Route
+    reasons: tuple[str, ...]
+    workers: tuple[str, ...]
+
+
+@dataclass(frozen=True)
+class Judgement:
+    decision: Decision
+    risk_score: int
+    rationale: str
+    hard_rules_triggered: tuple[str, ...] = field(default_factory=tuple)
+
+
+@dataclass(frozen=True)
+class HumanDecision:
+    action: HumanAction
+    reviewer: str
+    note: str = ""
+
+    @classmethod
+    def from_payload(cls, payload: object) -> "HumanDecision":
+        if not isinstance(payload, dict):
+            raise ValueError("human decision must be a mapping")
+        try:
+            action = HumanAction(str(payload["action"]))
+        except (KeyError, ValueError) as exc:
+            allowed = ", ".join(a.value for a in HumanAction)
+            raise ValueError(f"human action must be one of: {allowed}") from exc
+        reviewer = str(payload.get("reviewer", "")).strip()
+        if not reviewer:
+            raise ValueError("human decision needs a reviewer name")
+        return cls(action=action, reviewer=reviewer, note=str(payload.get("note", "")))
