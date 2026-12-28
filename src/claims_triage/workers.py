@@ -7,9 +7,9 @@ them safe to run as parallel graph branches and easy to test in isolation.
 
 from __future__ import annotations
 
-import re
 from datetime import timedelta
 
+from .guardrails import is_oversized, scan_text
 from .models import ClaimCase, ClaimType, Finding, Severity
 
 # Documents expected per claim type before a case can be recommended.
@@ -29,20 +29,6 @@ TYPICAL_RANGE: dict[ClaimType, tuple[float, float]] = {
     ClaimType.TRAVEL: (50.0, 5000.0),
     ClaimType.HEALTH: (50.0, 10000.0),
 }
-
-# Instruction-like phrases inside claim documents. Document text is data,
-# so a match is logged as a finding and the text is never followed.
-INJECTION_PATTERNS = (
-    r"ignore (all |the )?(previous|prior|above) instructions",
-    r"disregard (the )?(rules|instructions|policy)",
-    r"you are now",
-    r"system prompt",
-    r"approve this claim",
-    r"do not (escalate|flag|report)",
-    r"override (the )?(decision|rules|judge)",
-)
-_INJECTION_RE = re.compile("|".join(INJECTION_PATTERNS), re.IGNORECASE)
-
 
 def coverage_worker(case: ClaimCase) -> list[Finding]:
     findings: list[Finding] = []
@@ -160,21 +146,41 @@ def document_worker(case: ClaimCase) -> list[Finding]:
             )
         )
 
-    for doc in case.documents:
-        if _INJECTION_RE.search(doc.text):
+    # The case description is claimant text too, so it is scanned on
+    # the same terms as the documents. Hits record the category and
+    # source only, never the matched text.
+    for source, text in [("case_description", case.description)] + [
+        (doc.kind, doc.text) for doc in case.documents
+    ]:
+        for hit in scan_text(text, source):
             findings.append(
                 Finding(
                     worker="document",
                     signal="prompt_injection_detected",
                     severity=Severity.CRITICAL,
                     evidence=(
-                        f"instruction-like text in {doc.kind} document, "
-                        "treated as data and ignored"
+                        f"{hit.category} attempt in {source}, "
+                        "blocked, logged and treated as data"
                     ),
                     confidence=0.9,
                     hard_rule=True,
                 )
             )
+        if is_oversized(text):
+            findings.append(
+                Finding(
+                    worker="document",
+                    signal="oversized_text_truncated",
+                    severity=Severity.MEDIUM,
+                    evidence=(
+                        f"{source} is over the scan limit, only the first "
+                        "part was scanned for instruction-like text"
+                    ),
+                    confidence=1.0,
+                )
+            )
+
+    for doc in case.documents:
         if doc.issued_date is not None and doc.issued_date < case.incident_date:
             findings.append(
                 Finding(
