@@ -7,6 +7,8 @@ the judge combines structured evidence instead of parsing prose.
 
 from __future__ import annotations
 
+import math
+import re
 from dataclasses import dataclass, field
 from datetime import date
 from enum import Enum
@@ -106,8 +108,10 @@ class ClaimCase:
     cause_tags: tuple[str, ...] = ()
 
     def __post_init__(self) -> None:
-        if self.amount < 0:
-            raise ValueError("claim amount cannot be negative")
+        if not math.isfinite(self.amount) or self.amount < 0:
+            raise ValueError("claim amount must be a finite, non-negative number")
+        if not self.case_id.strip():
+            raise ValueError("case_id cannot be empty")
         if self.filed_date < self.incident_date:
             raise ValueError("filed_date is before incident_date")
 
@@ -126,6 +130,10 @@ class Finding:
     def __post_init__(self) -> None:
         if not 0.0 <= self.confidence <= 1.0:
             raise ValueError("confidence must be between 0 and 1")
+        if not re.fullmatch(r"[a-z][a-z0-9_]*", self.signal):
+            raise ValueError("finding signal must be a snake_case label")
+        if not self.evidence.strip() or len(self.evidence) > 500:
+            raise ValueError("finding evidence must be present and under 500 characters")
 
 
 @dataclass(frozen=True)
@@ -141,6 +149,10 @@ class Judgement:
     risk_score: int
     rationale: str
     hard_rules_triggered: tuple[str, ...] = field(default_factory=tuple)
+    # Workers whose checks are missing from this judgement. Empty means
+    # every check ran; a non-empty value is shown wherever the
+    # judgement is shown, so a degraded decision never looks complete.
+    degraded_workers: tuple[str, ...] = field(default_factory=tuple)
 
 
 @dataclass(frozen=True)
@@ -159,6 +171,9 @@ class HumanDecision:
             allowed = ", ".join(a.value for a in HumanAction)
             raise ValueError(f"human action must be one of: {allowed}") from exc
         reviewer = str(payload.get("reviewer", "")).strip()
-        if not reviewer:
-            raise ValueError("human decision needs a reviewer name")
-        return cls(action=action, reviewer=reviewer, note=str(payload.get("note", "")))
+        if not reviewer or len(reviewer) > 100:
+            raise ValueError("human decision needs a reviewer name under 100 characters")
+        note = str(payload.get("note", ""))
+        if len(note) > 1000:
+            raise ValueError("human decision note must be under 1000 characters")
+        return cls(action=action, reviewer=reviewer, note=note)

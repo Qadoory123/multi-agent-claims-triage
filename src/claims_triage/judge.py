@@ -4,6 +4,12 @@ Hard rules beat scores. Any finding flagged ``hard_rule`` escalates the
 case to a human whatever the total score says. Otherwise the judge sums
 severity scores and compares them with a threshold set by the planner
 route, so complex cases escalate on weaker evidence than fast-track ones.
+
+Worker failure arrives here as an ordinary finding. A failed critical
+worker is a hard rule, so it escalates. A failed non-critical worker is
+a high-severity degraded flag: complex cases escalate on it alone,
+simpler cases can still finish, and the judgement names the missing
+workers either way so a degraded decision never looks complete.
 """
 
 from __future__ import annotations
@@ -22,6 +28,16 @@ def judge_case(route: Route, findings: list[Finding]) -> Judgement:
     ordered = sorted(findings, key=lambda f: (f.worker, f.signal))
     score = sum(f.severity.score for f in ordered)
     hard = tuple(f.signal for f in ordered if f.hard_rule)
+    degraded = tuple(
+        f.worker
+        for f in ordered
+        if f.signal in ("critical_worker_failed", "worker_failed_degraded")
+    )
+    degraded_note = (
+        f" Judged without the {', '.join(degraded)} checks, which failed."
+        if degraded
+        else ""
+    )
 
     if hard:
         return Judgement(
@@ -31,8 +47,10 @@ def judge_case(route: Route, findings: list[Finding]) -> Judgement:
                 "Escalated to a human because a hard rule was triggered: "
                 + ", ".join(hard)
                 + "."
+                + degraded_note
             ),
             hard_rules_triggered=hard,
+            degraded_workers=degraded,
         )
 
     threshold = ESCALATION_THRESHOLD[route]
@@ -45,7 +63,9 @@ def judge_case(route: Route, findings: list[Finding]) -> Judgement:
                 f"Escalated to a human: risk score {score} reached the "
                 f"{route.value} threshold of {threshold} "
                 f"({', '.join(concerns)})."
+                + degraded_note
             ),
+            degraded_workers=degraded,
         )
 
     if any(f.signal == "missing_documents" for f in ordered):
@@ -54,8 +74,9 @@ def judge_case(route: Route, findings: list[Finding]) -> Judgement:
             risk_score=score,
             rationale=(
                 "Required documents are missing, so documents are requested "
-                "before any approval recommendation."
+                "before any approval recommendation." + degraded_note
             ),
+            degraded_workers=degraded,
         )
 
     return Judgement(
@@ -63,6 +84,7 @@ def judge_case(route: Route, findings: list[Finding]) -> Judgement:
         risk_score=score,
         rationale=(
             f"No hard rule was triggered and the risk score {score} is below "
-            f"the {route.value} threshold of {threshold}."
+            f"the {route.value} threshold of {threshold}." + degraded_note
         ),
+        degraded_workers=degraded,
     )

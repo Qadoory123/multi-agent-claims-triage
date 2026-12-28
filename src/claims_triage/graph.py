@@ -34,6 +34,12 @@ from .models import (
     Severity,
 )
 from .planner import plan_case
+from .resilience import (
+    DEFAULT_MAX_ATTEMPTS,
+    DEFAULT_TIMEOUT_SECONDS,
+    WorkerFn,
+    run_worker,
+)
 from .workers import WORKERS
 
 
@@ -55,11 +61,24 @@ def _planner_node(state: TriageState) -> TriageState:
     }
 
 
-def _make_worker_node(name: str):
+def _make_worker_node(
+    name: str,
+    fn: WorkerFn,
+    max_attempts: int,
+    timeout_seconds: float | None,
+):
     def node(state: TriageState) -> TriageState:
-        findings = WORKERS[name](state["case"])
-        signals = ", ".join(f.signal for f in findings)
-        return {"findings": findings, "audit_log": [f"{name} worker: {signals}"]}
+        # Failure is contained here: a worker that raises, times out or
+        # returns a malformed handoff is retried once, then reported
+        # to the judge as a failure finding. It never kills the case.
+        outcome = run_worker(
+            name,
+            fn,
+            state["case"],
+            max_attempts=max_attempts,
+            timeout_seconds=timeout_seconds,
+        )
+        return {"findings": outcome.findings, "audit_log": list(outcome.audit)}
 
     return node
 
@@ -98,6 +117,7 @@ def _human_gate_node(state: TriageState) -> TriageState:
                 }
                 for f in state.get("findings", [])
             ],
+            "degraded_workers": list(judgement.degraded_workers),
             "allowed_actions": [a.value for a in HumanAction],
         }
     )
@@ -123,16 +143,36 @@ def _finalise_node(state: TriageState) -> TriageState:
     return {"final_status": status, "audit_log": [f"final status: {status}"]}
 
 
-def build_graph(checkpointer=None):
+def build_graph(
+    checkpointer=None,
+    worker_overrides: dict[str, WorkerFn] | None = None,
+    max_attempts: int = DEFAULT_MAX_ATTEMPTS,
+    timeout_seconds: float | None = DEFAULT_TIMEOUT_SECONDS,
+):
     """Build and compile the triage graph.
 
     Pass a checkpointer to control where paused state lives. The default
     is in-memory, so a paused case survives only for the process lifetime.
+    ``worker_overrides`` replaces individual workers, which is how the
+    demo and tests inject failures into the real graph instead of
+    simulating them around it.
     """
+    overrides = worker_overrides or {}
+    unknown = sorted(set(overrides) - set(WORKERS))
+    if unknown:
+        raise ValueError(f"unknown workers in overrides: {', '.join(unknown)}")
     builder = StateGraph(TriageState)
     builder.add_node("planner", _planner_node)
-    for name in WORKERS:
-        builder.add_node(f"{name}_worker", _make_worker_node(name))
+    for name, default_fn in WORKERS.items():
+        builder.add_node(
+            f"{name}_worker",
+            _make_worker_node(
+                name,
+                overrides.get(name, default_fn),
+                max_attempts,
+                timeout_seconds,
+            ),
+        )
     builder.add_node("judge", _judge_node)
     builder.add_node("human_gate", _human_gate_node)
     builder.add_node("finalise", _finalise_node)
