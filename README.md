@@ -6,9 +6,10 @@ parallel, a judge combines their typed findings, and high-risk cases stop
 for human approval before any recommendation is final. The system
 recommends, it never pays, rejects or contacts a claimant on its own.
 
-Status: in progress. The core pipeline works and is tested. Evaluation on
-a measured case set and a live demo are not built yet, so there are no
-accuracy results to report at this stage. The design and the checks
+Status: in progress. The core pipeline, worker failure handling and
+prompt injection guardrails work and are tested (50 tests). Evaluation
+on a measured case set and a live demo are not built yet, so there are
+no accuracy results to report at this stage. The design and the checks
 behind it are documented in [docs/design.md](docs/design.md).
 
 ## How it works
@@ -51,7 +52,24 @@ judge ------------ combines findings, applies hard rules, decides:
   findings and rationale. Nothing is final until a named reviewer resumes
   the graph with approve, reject or request documents.
 - Audit log. Every node appends to a per-case audit log in the graph
-  state.
+  state, and failures and blocked injections are also written to the
+  standard Python log under `claims_triage`.
+- Failure handling. A worker that raises, times out or returns a
+  malformed handoff is retried once. If it fails again, the failure
+  becomes a typed finding instead of killing the case. Coverage and
+  document checks are critical because they carry the hard rules, so
+  their failure escalates to a human. History and amount failures
+  degrade the judgement with a visible flag naming the missing checks,
+  and complex cases escalate on that flag alone.
+- Prompt injection guardrails. The case description and every document
+  are scanned as untrusted text before the judge sees any finding.
+  Detection covers instruction overrides, role hijacks, decision
+  manipulation, secrecy requests and delimiter breakouts, after
+  normalising away zero-width characters, look-alike letters and
+  spaced-out words. A detection is a hard rule, it is logged by
+  category and source only, and the matched text is never copied into
+  findings or logs. Oversized text is scanned up to a cap and flagged
+  as truncated instead of being silently skipped.
 
 ## Design choices in short
 
@@ -83,7 +101,10 @@ pytest -q
 The demo runs four hand-written synthetic cases: a clean motor claim, a
 home claim missing a document, a claim whose document contains a prompt
 injection attempt, and a possible duplicate claim. The last two pause at
-the human gate and a demo reviewer resumes them.
+the human gate and a demo reviewer resumes them. It then injects worker
+failures into the same graph: the history worker fails once and recovers
+on retry, and the coverage worker fails permanently and escalates the
+clean case to a human.
 
 Example output for the injection case:
 
@@ -101,6 +122,16 @@ CASE-INJECTION: motor, amount 980.00
   final status: rejected_by_human
 ```
 
+Example output when the coverage worker is forced to fail:
+
+```text
+  coverage worker failed on attempt 1 (RuntimeError), retrying
+  coverage worker failed after 2 attempts (RuntimeError), escalating to a human
+  judge decided escalate_to_human (risk score 10)
+  degraded, missing checks: coverage
+  paused for human approval, demo reviewer rejects the case
+```
+
 ## Limitations
 
 Synthetic cases measure whether the pipeline detects the signals it was
@@ -108,4 +139,11 @@ built to check and routes cases correctly. They do not measure accuracy
 on real insurance claims, and no such claim is made here. Typical amount
 ranges in the amount worker are illustrative bands for the synthetic
 cases, not market statistics. Paused human-approval state is checkpointed
-in memory, so it survives only for the process lifetime.
+in memory, so it survives only for the process lifetime. Injection
+detection is pattern based, so it catches known phrasings and common
+obfuscations rather than every paraphrase; the protection that does not
+depend on detection is that document text is never followed, hard rules
+cannot be overridden by text, and any detection goes to a human. A
+worker that times out is abandoned in its thread rather than killed,
+which is safe here because workers are pure functions of the case, but
+a worker calling an external service would need its own cancellation.
