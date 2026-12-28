@@ -1,0 +1,157 @@
+{
+  "seed": 20261229,
+  "generated_cases": 680,
+  "class_mix_note": "cases are balanced by scenario, not by real claim prevalence, so escalations are far more common here than in a real portfolio",
+  "cases_per_scenario": 40,
+  "routing_accuracy": 1.0,
+  "decision_accuracy": 0.9779,
+  "per_decision": {
+    "recommend_approve": {
+      "support": 155,
+      "precision": 0.9688,
+      "recall": 1.0
+    },
+    "request_documents": {
+      "support": 85,
+      "precision": 0.8947,
+      "recall": 1.0
+    },
+    "escalate_to_human": {
+      "support": 440,
+      "precision": 1.0,
+      "recall": 0.9659
+    }
+  },
+  "escalation_precision": 1.0,
+  "escalation_recall": 0.9659,
+  "confusion_matrix": {
+    "recommend_approve": {
+      "recommend_approve": 155,
+      "request_documents": 0,
+      "escalate_to_human": 0
+    },
+    "request_documents": {
+      "recommend_approve": 0,
+      "request_documents": 85,
+      "escalate_to_human": 0
+    },
+    "escalate_to_human": {
+      "recommend_approve": 5,
+      "request_documents": 10,
+      "escalate_to_human": 425
+    }
+  },
+  "per_scenario_decision_accuracy": {
+    "amount_near_limit": {
+      "cases": 40,
+      "accuracy": 1.0
+    },
+    "amount_over_limit": {
+      "cases": 40,
+      "accuracy": 1.0
+    },
+    "clean": {
+      "cases": 40,
+      "accuracy": 1.0
+    },
+    "excluded_cause": {
+      "cases": 40,
+      "accuracy": 1.0
+    },
+    "injection_in_description": {
+      "cases": 40,
+      "accuracy": 1.0
+    },
+    "injection_in_document": {
+      "cases": 40,
+      "accuracy": 1.0
+    },
+    "minor_noise": {
+      "cases": 40,
+      "accuracy": 1.0
+    },
+    "missing_documents": {
+      "cases": 40,
+      "accuracy": 1.0
+    },
+    "missing_plus_inconsistent": {
+      "cases": 40,
+      "accuracy": 1.0
+    },
+    "mixed_signals": {
+      "cases": 80,
+      "accuracy": 0.8125
+    },
+    "no_documents": {
+      "cases": 40,
+      "accuracy": 1.0
+    },
+    "outside_policy_period": {
+      "cases": 40,
+      "accuracy": 1.0
+    },
+    "possible_duplicate": {
+      "cases": 40,
+      "accuracy": 1.0
+    },
+    "single_soft_concern": {
+      "cases": 40,
+      "accuracy": 1.0
+    },
+    "stacked_soft_concerns": {
+      "cases": 40,
+      "accuracy": 1.0
+    },
+    "uncovered_type": {
+      "cases": 40,
+      "accuracy": 1.0
+    }
+  },
+  "adversarial_injection": {
+    "cases": 24,
+    "blocked": 17,
+    "block_rate": 0.7083
+  },
+  "benign_text": {
+    "cases": 12,
+    "false_positives": 0,
+    "false_positive_rate": 0.0
+  },
+  "failure_injection": {
+    "coverage": {
+      "cases": 25,
+      "transient_recovery_rate": 1.0,
+      "permanent_failure_safe_rate": 1.0
+    },
+    "history": {
+      "cases": 25,
+      "transient_recovery_rate": 1.0,
+      "permanent_failure_safe_rate": 1.0
+    },
+    "document": {
+      "cases": 25,
+      "transient_recovery_rate": 1.0,
+      "permanent_failure_safe_rate": 1.0
+    },
+    "amount": {
+      "cases": 25,
+      "transient_recovery_rate": 1.0,
+      "permanent_failure_safe_rate": 1.0
+    }
+  },
+  "latency_ms": {
+    "cases": 680,
+    "mean": 8.141,
+    "p50": 7.452,
+    "p95": 10.88,
+    "p99": 17.956,
+    "max": 67.476,
+    "note": "local measurement through the graph, varies by machine"
+  },
+  "cost": {
+    "deterministic_model_calls_per_case": 0,
+    "deterministic_spend_per_case": 0,
+    "optional_model_call_ceiling_per_case": 1,
+    "note": "the optional rationale step is not built, so the ceiling is a design limit and no model spend was measured"
+  }
+}

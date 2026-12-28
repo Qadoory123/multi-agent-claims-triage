@@ -166,4 +166,6 @@ sample sizes reported beside every figure:
 - Model calls per case and quota use in optional model mode, reported
   separately from deterministic results.
 
-No figures exist yet. They will be added only when measured.
+This evaluation has been run. Method, figures and misses are in
+[evaluation.md](evaluation.md), with machine-readable results in
+[evaluation-results.json](evaluation-results.json).
