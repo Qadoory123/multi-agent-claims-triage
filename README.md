@@ -7,10 +7,10 @@ for human approval before any recommendation is final. The system
 recommends, it never pays, rejects or contacts a claimant on its own.
 
 Status: in progress. The core pipeline, worker failure handling and
-prompt injection guardrails work and are tested (50 tests). Evaluation
-on a measured case set and a live demo are not built yet, so there are
-no accuracy results to report at this stage. The design and the checks
-behind it are documented in [docs/design.md](docs/design.md).
+prompt injection guardrails work and are tested (55 tests), and the
+pipeline has been measured on a labelled synthetic case set (see
+Evaluation below). A live demo is not built yet. The design and the
+checks behind it are documented in [docs/design.md](docs/design.md).
 
 ## How it works
 
@@ -131,6 +131,38 @@ Example output when the coverage worker is forced to fail:
   degraded, missing checks: coverage
   paused for human approval, demo reviewer rejects the case
 ```
+
+## Evaluation
+
+Measured on 680 labelled synthetic cases generated from scenarios with
+a held-out seed, plus separate adversarial and failure-injection sets.
+Full method, figures and misses are in
+[docs/evaluation.md](docs/evaluation.md), with machine-readable results
+in [docs/evaluation-results.json](docs/evaluation-results.json).
+Reproduce with `python -m claims_triage.evaluation`.
+
+- Decision accuracy 97.8% (665 of 680), routing accuracy 100% against
+  the planner specification.
+- Escalation precision 100% (425 of 425), escalation recall 96.6%
+  (425 of 440). All 15 misses are mixed-signal cases where two medium
+  concerns scored 6 against the standard-route threshold of 7.
+- Adversarial prompt injection block rate 70.8% (17 of 24 hand-written
+  phrasings, including paraphrases), with 0 false positives on 12
+  benign near-miss texts.
+- Each worker forced to fail once recovered on retry in 25 of 25 clean
+  cases, and permanent failure was handled safely in 25 of 25 per
+  worker (critical workers escalate, the others finish flagged
+  degraded).
+- Latency per case through the graph, measured locally: p50 7.5 ms,
+  p95 10.9 ms, p99 18.0 ms. Model calls per case: 0, so cost per case
+  is zero in the deterministic pipeline.
+
+![Evaluation metrics](docs/figures/evaluation-metrics.svg)
+
+![Decision confusion matrix](docs/figures/decision-confusion.svg)
+
+Cases are balanced by scenario, not by real claim prevalence, so
+escalations are far more common in this set than in a real portfolio.
 
 ## Limitations
 
