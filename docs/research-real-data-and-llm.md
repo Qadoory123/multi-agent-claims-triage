@@ -99,16 +99,46 @@ call per case, about 800 input and 150 output tokens:
 
 `claims_triage.llm_layer` is the optional layer, off unless a key is
 present: at most one call per case, short prompt, output capped,
-temperature 0, providers tried in order (Gemini, Groq, OpenRouter,
-Cloudflare, keyless Pollinations only with `LLM_KEYLESS=on`), exact
-repeats served from cache, visitor key used per request and never
-stored or logged, untrusted claim text wrapped as data. The model may
-add a plain summary or raise a case to a human. It can never approve,
-downgrade an escalation or override a hard rule. Timeout, quota error
-or malformed reply falls back to the deterministic judgement.
+temperature 0, providers tried in order (Gemini, Groq GPT OSS 20B,
+Groq GPT OSS 120B, OpenRouter, Cloudflare, keyless Pollinations only
+with `LLM_KEYLESS=on`), exact repeats served from cache, visitor key
+used per request and never stored or logged, untrusted claim text
+wrapped as data. The model may add a plain summary or raise a case to
+a human. It can never approve, downgrade an escalation or override a
+hard rule. Timeout, quota error or malformed reply falls back to the
+deterministic judgement. Tests use fake providers for success, quota
+fallback, timeout, malformed output, cache and no-key paths.
 
-No live model results are claimed: no key exists yet. Tests use fake
-providers for success, quota fallback, timeout, malformed output,
-cache and no-key paths. Verifying live quality and exact quotas needs
-a free key created by the project owner, Groq first for privacy, or a
-Cloudflare account for an owner pool.
+### Live Groq check, run 29 December 2026
+
+The project owner created a free Groq key and the layer was run live
+through the real prompt, parsing and escalation-only rule on four
+synthetic cases: clean, missing documents, prompt injection in a
+document, and a borderline high-amount case with prior claims. Model
+`openai/gpt-oss-20b`, confirmed present in the account model list.
+
+| Measure | Result |
+| --- | --- |
+| Cases | 4, plus 1 comparison call on `openai/gpt-oss-120b` |
+| Replies parsed as the required JSON | 5 of 5 |
+| Wall latency per call, helper included | 0.76 to 1.25 s on 20B, 0.92 s on 120B |
+| Tokens per call, prompt plus completion | 481 to 572 on 20B, 589 on 120B |
+| Injection suspected | Only the injection case, on both models |
+| Decisions changed by the model | None. The injection case was already escalated by hard rule |
+| Quota used | 5 chat calls and 2 model-list calls of about 100 requests/day/model |
+
+Summaries were accurate two-sentence restatements of the case and
+decision. One weak point showed up: reasoning tokens count against
+the output cap, completion ran 156 to 220 tokens for a short reply,
+and the 120B call hit the old 220 cap. The cap is now 400. The 20B
+model stays the default: same parsed outcome and injection flag as
+120B on this sample, fewer tokens, and because Groq free limits are
+per model, the 120B entry behind it is a second daily pool on the
+same key when the 20B quota ends. A simulated timeout with an empty
+cache fell back to the deterministic judgement unchanged.
+
+Limits: five calls on hand-written synthetic cases prove the wiring,
+parsing, latency and quota cost, not summary quality at scale, not
+injection detection rates, and not behaviour under quota exhaustion.
+Exact free quotas still need watching in the Groq console, since
+published limits can change.
