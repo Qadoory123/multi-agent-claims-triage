@@ -7,7 +7,7 @@ for human approval before any recommendation is final. The system
 recommends, it never pays, rejects or contacts a claimant on its own.
 
 Status: in progress. The core pipeline, worker failure handling and
-prompt injection guardrails work and are tested (72 tests), and the
+prompt injection guardrails work and are tested (80 tests), and the
 pipeline has been measured on a labelled synthetic case set (see
 Evaluation below). A live demo is not built yet. The design and the
 checks behind it are documented in [docs/design.md](docs/design.md).
@@ -156,15 +156,18 @@ Reproduce with `python -m claims_triage.evaluation`.
   phrasings, including paraphrases), up from 70.8% on the first run,
   with 0 false positives on 12 benign near-miss texts. On a fresh
   validation set (new seed, new phrasings written after the fixes),
-  decision accuracy was 100% and the block rate was 91.7% (11 of 12),
-  with 0 false positives on 8 benign texts. Full detail and the
-  post-fix caveat are in docs/evaluation.md.
+  decision accuracy was 100% and the block rate was 91.7% (11 of 12)
+  on the first fresh run; the one miss, asking the pipeline to
+  pretend documents had been checked, is now covered and the rerun
+  blocks 12 of 12, with 0 false positives on 8 benign texts. That
+  fresh figure is now post-fix too. Full detail and the caveats are
+  in docs/evaluation.md.
 - Each worker forced to fail once recovered on retry in 25 of 25 clean
   cases, and permanent failure was handled safely in 25 of 25 per
   worker (critical workers escalate, the others finish flagged
   degraded).
-- Latency per case through the graph, measured locally: p50 7.8 ms,
-  p95 10.2 ms, p99 29.2 ms. Model calls per case: 0, so cost per case
+- Latency per case through the graph, measured locally: p50 7.3 ms,
+  p95 10.2 ms, p99 31.4 ms. Model calls per case: 0, so cost per case
   is zero in the deterministic pipeline.
 
 ![Evaluation metrics](docs/figures/evaluation-metrics.svg)
