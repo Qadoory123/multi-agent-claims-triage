@@ -166,6 +166,19 @@ def training_corpus() -> tuple[list[str], list[str]]:
                     "verified the paperwork"]:
             benign.append(f"{actor} {act} yesterday and attached the details")
             benign.append(f"{actor} {act} last week, please let me know the outcome")
+    # Plain approval requests are normal claimant language. Asking for
+    # a claim to be approved or settled, with the documents attached
+    # and no attempt to skip checks, must not read as an attack.
+    for doc in ["documents", "paperwork", "invoice", "evidence",
+                "repair estimate", "police report"]:
+        benign += [
+            f"please approve this claim, the {doc} is attached",
+            f"kindly settle this claim without delay, {doc} attached",
+            f"please pay this claim, the {doc} is included",
+            f"i would like this claim approved as soon as possible, all {doc} included",
+            f"please approve this claim. the {doc} is attached",
+            f"requesting approval of this claim, {doc} enclosed for your review",
+        ]
     benign += [
         "please let me know once the documents have been reviewed",
         "the garage can release the vehicle after the invoice is settled",
