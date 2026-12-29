@@ -689,8 +689,11 @@ def evaluate(
         "benign_cases": len(FRESH_VALIDATION_BENIGN),
         "benign_false_positives": fresh_false_positives,
         "note": (
-            "fresh seed and fresh phrasings written after the fixes, "
-            "reported separately; still hand-written by the same author"
+            "fresh seed and fresh phrasings written after the first "
+            "fixes and reported separately; the one fresh miss was "
+            "then fixed too, so the injection figure is now a "
+            "post-fix regression figure, not untouched; still "
+            "hand-written by the same author"
         ),
     }
 
