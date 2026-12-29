@@ -17,6 +17,7 @@ from langgraph.checkpoint.serde.jsonplus import JsonPlusSerializer
 from langgraph.graph import END, START, StateGraph
 from langgraph.types import Command, interrupt
 
+from .audit import audit_chain_head
 from .judge import judge_case
 from .models import (
     ClaimCase,
@@ -51,6 +52,9 @@ class TriageState(TypedDict, total=False):
     human_decision: HumanDecision
     final_status: str
     audit_log: Annotated[list[str], operator.add]
+    # Hash-chain head over the finished audit log, set at finalise so a
+    # stored log can later be checked for edits against this value.
+    audit_chain_head: str
 
 
 def _planner_node(state: TriageState) -> TriageState:
@@ -118,6 +122,9 @@ def _human_gate_node(state: TriageState) -> TriageState:
                 for f in state.get("findings", [])
             ],
             "degraded_workers": list(judgement.degraded_workers),
+            # Head of the audit hash chain at pause time, so the log the
+            # reviewer saw can be checked later for edits.
+            "audit_chain_head": audit_chain_head(state.get("audit_log", [])),
             "allowed_actions": [a.value for a in HumanAction],
         }
     )
@@ -140,7 +147,14 @@ def _finalise_node(state: TriageState) -> TriageState:
         status = "documents_requested"
     else:
         status = "recommend_approve"
-    return {"final_status": status, "audit_log": [f"final status: {status}"]}
+    final_entry = f"final status: {status}"
+    return {
+        "final_status": status,
+        "audit_log": [final_entry],
+        "audit_chain_head": audit_chain_head(
+            [*state.get("audit_log", []), final_entry]
+        ),
+    }
 
 
 def build_graph(
