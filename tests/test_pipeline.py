@@ -144,12 +144,36 @@ def test_judge_hard_rule_beats_low_score():
 
 def test_judge_threshold_depends_on_route():
     findings = [
-        Finding("amount", "amount_large_share_of_limit", Severity.MEDIUM, "x", 1.0),
-        Finding("history", "frequent_claims", Severity.MEDIUM, "y", 0.9),
+        Finding("document", "document_predates_incident", Severity.HIGH, "x", 1.0),
     ]
-    # Score 6: escalates on the complex route, not on the standard route.
+    # Score 6 from one concern: escalates on the complex route only.
     assert judge_case(Route.COMPLEX, findings).decision is Decision.ESCALATE_TO_HUMAN
     assert judge_case(Route.STANDARD, findings).decision is Decision.RECOMMEND_APPROVE
+    assert judge_case(Route.FAST_TRACK, findings).decision is Decision.RECOMMEND_APPROVE
+
+
+def test_judge_two_independent_concerns_escalate_on_any_route():
+    findings = [
+        Finding("amount", "amount_above_typical_range", Severity.MEDIUM, "x", 1.0),
+        Finding("document", "missing_documents", Severity.MEDIUM, "y", 1.0),
+    ]
+    # Score 6 sits under the standard and fast-track thresholds, but two
+    # independent medium concerns go to a human regardless of route.
+    for route in Route:
+        judgement = judge_case(route, findings)
+        assert judgement.decision is Decision.ESCALATE_TO_HUMAN
+        assert "two or more independent concerns" in judgement.rationale
+        assert "missing_documents" in judgement.rationale
+
+
+def test_judge_single_or_minor_concerns_do_not_escalate():
+    single = [Finding("history", "frequent_claims", Severity.MEDIUM, "x", 0.9)]
+    assert judge_case(Route.STANDARD, single).decision is Decision.RECOMMEND_APPROVE
+    minor = single + [Finding("amount", "round_amount", Severity.LOW, "y", 0.8)]
+    assert judge_case(Route.STANDARD, minor).decision is Decision.RECOMMEND_APPROVE
+    # The same signal twice is one concern, not two independent ones.
+    repeated = single + [Finding("history", "frequent_claims", Severity.MEDIUM, "z", 0.9)]
+    assert judge_case(Route.STANDARD, repeated).decision is Decision.RECOMMEND_APPROVE
 
 
 def test_judge_requests_missing_documents():

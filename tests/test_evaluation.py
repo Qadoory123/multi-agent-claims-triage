@@ -60,6 +60,11 @@ def test_evaluate_reports_measured_rates():
     assert set(results["failure_injection"]) == {"coverage", "history", "document", "amount"}
     assert results["latency_ms"]["p95"] >= results["latency_ms"]["p50"] > 0
     assert results["cost"]["deterministic_model_calls_per_case"] == 0
+    fresh = results["fresh_validation"]
+    assert fresh["generated_cases"] == 34
+    assert 0.0 <= fresh["decision_accuracy"] <= 1.0
+    assert fresh["injection_cases"] >= 10
+    assert fresh["benign_false_positives"] == 0
 
 
 def test_write_outputs_creates_results_and_figures(tmp_path):
