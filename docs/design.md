@@ -51,9 +51,11 @@ Three further problems with a model-dependent demo:
 Decision: the core pipeline is deterministic and needs no API key.
 Planner, workers and judge are typed, testable components with explicit
 rules. One optional language model step may summarise the judge
-rationale, capped at one call per case with a token ceiling. It receives
-the structured findings, its output is validated, and it cannot change
-the decision. When no key is configured, the quota is exhausted, or the
+rationale, capped at one successful call per case with a token ceiling
+(a failed attempt in the owner provider chain may precede it). It
+receives the structured findings, its output is validated, and it can
+only add a summary or raise the case to a human, never approve or
+downgrade an escalation. When no key is configured, the quota is exhausted, or the
 call fails, the deterministic rationale is used instead. The demo
 therefore costs nothing, has a hard ceiling of zero spend because no
 payment method is attached anywhere, and keeps working when free quota
@@ -112,9 +114,9 @@ typed functions, so the graph stays testable without any model.
 case
   |
   v
-planner -------- routes by case type, amount band and documents present
+planner -------- routes by amount band, documents present and claim history
   |
-  +--> coverage worker ------ policy active, limit, exclusions
+  +--> coverage worker ------ policy active, claim type covered, exclusions
   +--> history worker ------- duplicates, recent claim frequency
   +--> document worker ------ completeness, date consistency,
   |                           prompt injection detection
@@ -145,12 +147,14 @@ Rules that the design commits to:
   injection is part of the test suite, not an afterthought.
 - Documents are data, not instructions. Claim text is delimited,
   scanned for instruction-like content, and never placed where it can
-  act as a system or developer instruction. Detections are logged with
-  the case.
-- Cost ceiling. Zero model calls by default, at most one optional call
-  per case, a per-case token cap, and a daily counter plus per-visitor
-  rate limit on the public demo. No payment method is attached to any
-  provider, so spend cannot exceed zero.
+  act as a system or developer instruction. Detections are logged by
+  category and source only, never with the matched text.
+- Cost ceiling. Zero model calls by default, at most one successful
+  optional call per case, a per-case token cap, and per-address hourly
+  caps on the public demo (60 triage runs, 20 model runs). A visitor
+  key goes only to the provider the visitor chose and never falls
+  back to owner keys. No payment method is attached to any provider,
+  so spend cannot exceed zero.
 
 ## Evaluation plan
 

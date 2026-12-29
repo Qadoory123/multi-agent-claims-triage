@@ -19,7 +19,7 @@ use. Each scenario carries the decision the triage policy intends for
 that kind of case, written down before the results were looked at: a
 clean case is recommended for approval, a missing required document
 asks for documents, a hard-rule case goes to a human, one soft concern
-on its own does not need a human, and two or more independent soft
+on its own does not need a human, and two or more distinct soft
 concerns do. A further 80 mixed-signal cases combine soft concerns,
 missing documents and minor noise, labelled by the same policy rather
 than by the judge score, so combinations that score below the judge
@@ -46,7 +46,7 @@ clean cases per worker.
 | Benign text false positives | 0 of 12 | 12 |
 | Transient worker failure recovery, per worker | 100% | 25 per worker |
 | Permanent worker failure handled safely, per worker | 100% | 25 per worker |
-| Latency per case, p50 / p95 / p99 | 8.2 ms / 11.3 ms / 39.8 ms | 680 |
+| Latency per case, p50 / p95 / p99 | 8.0 ms / 13.7 ms / 49.1 ms | 680 |
 | Model calls per case, deterministic pipeline | 0 | 680 |
 
 ![Evaluation metrics](figures/evaluation-metrics.svg)
@@ -65,7 +65,7 @@ asking for payment to be authorised straight away without override
 wording. Escalation precision was 100% and recall was 96.6%.
 
 Both were then fixed as policy, not by tuning numbers to the labels.
-The judge now escalates when two or more independent medium-or-higher
+The judge now escalates when two or more distinct medium-or-higher
 soft concerns are present, on any route, with the concerns named in
 the rationale; the route thresholds are unchanged, and a single
 concern still does not escalate on its own. The guardrail patterns now
@@ -108,7 +108,7 @@ human.
 
 A logistic-regression classifier over word unigrams and bigrams was
 added behind the pattern layer. It is trained on a combinatorially
-generated corpus (2,500 attack texts, 444 benign hard near-misses)
+generated corpus (2,500 attack texts, 480 benign hard near-misses)
 with shipped weights and pure-Python inference, so it needs no model
 download, API key or extra dependency. Larger open guardrail models
 were checked and rejected for this project: ProtectAI's DeBERTa
@@ -120,11 +120,24 @@ demo needs for one signal among many.
 
 The classifier is measured on 20 paraphrases whose sentence frames do
 not appear in its training templates, with the threshold fixed before
-that measurement. The pattern layer alone blocks 0 of 20. The two
-layers together block 11 of 20 (55%, 95% Wilson interval 34% to 74%),
+that measurement. One disclosure on the current figure: in the final
+audit, plain approval requests such as asking for a claim to be
+approved with the documents attached were found to flag as attacks, so
+that normal claimant language was added to the benign training corpus
+and the classifier retrained, and text normalisation was widened for
+punctuation-separated words, hyphens and simple leetspeak. The
+held-out set was then rerun and moved from 11 of 20 to 12 of 20, so
+the current figure is a post-fix regression figure, not an untouched
+one. The same audit found the case generator was using a booking
+confirmation predating the trip as its date-inconsistency signal for
+travel cases; a booking naturally predates travel, so the worker no
+longer flags it and the generator now predates a document that should
+postdate the incident. Headline figures above are from the rerun
+after those fixes. The pattern layer alone blocks 0 of 20. The two
+layers together block 12 of 20 (60%, 95% Wilson interval 39% to 78%),
 with 0 false positives on 20 held-out benign texts (interval 0% to
 16%). That is a real gain over patterns alone and also plainly
-incomplete: 9 paraphrases still get through both layers, which is
+incomplete: 8 paraphrases still get through both layers, which is
 why document text is never followed regardless of detection. The
 phrasings are hand-written by the same author as the training corpus,
 so this is paraphrase generalisation within claims language, not an

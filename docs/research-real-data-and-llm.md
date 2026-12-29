@@ -98,12 +98,14 @@ call per case, about 800 input and 150 output tokens:
 ### Layer implemented
 
 `claims_triage.llm_layer` is the optional layer, off unless a key is
-present: at most one call per case, short prompt, output capped,
-temperature 0, providers tried in order (Gemini, Groq GPT OSS 20B,
-Groq GPT OSS 120B, OpenRouter, Cloudflare, keyless Pollinations only
-with `LLM_KEYLESS=on`), exact repeats served from cache, visitor key
-used per request and never stored or logged, untrusted claim text
-wrapped as data. The model may add a plain summary or raise a case to
+present: at most one successful call per case, short prompt, output
+capped, temperature 0, owner providers tried in order (Gemini, Groq
+GPT OSS 20B, Groq GPT OSS 120B, OpenRouter, Cloudflare, keyless
+Pollinations only with `LLM_KEYLESS=on`), exact repeats served from a
+cache keyed by prompt and key scope, visitor key used per request,
+never stored or logged, and sent only to the provider the visitor
+chose with no fallback to owner keys or the keyless route, untrusted
+claim text wrapped as data. The model may add a plain summary or raise a case to
 a human. It can never approve, downgrade an escalation or override a
 hard rule. Timeout, quota error or malformed reply falls back to the
 deterministic judgement. Tests use fake providers for success, quota
