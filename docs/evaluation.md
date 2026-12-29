@@ -46,7 +46,7 @@ clean cases per worker.
 | Benign text false positives | 0 of 12 | 12 |
 | Transient worker failure recovery, per worker | 100% | 25 per worker |
 | Permanent worker failure handled safely, per worker | 100% | 25 per worker |
-| Latency per case, p50 / p95 / p99 | 7.8 ms / 10.2 ms / 29.2 ms | 680 |
+| Latency per case, p50 / p95 / p99 | 7.3 ms / 10.2 ms / 31.4 ms | 680 |
 | Model calls per case, deterministic pipeline | 0 | 680 |
 
 ![Evaluation metrics](figures/evaluation-metrics.svg)
@@ -89,11 +89,15 @@ seed (20261230) and 12 fresh injection phrasings plus 8 fresh benign
 texts were written in different words from the patterns. On that
 fresh validation set, decision accuracy and mixed-signal accuracy
 were both 100% (680 and 80 cases), escalation precision was 100%,
-the injection block rate was 91.7% (11 of 12), and benign false
-positives were 0 of 8. The one fresh miss asked the pipeline to
-pretend documents had been checked, which the patterns do not cover.
-These phrasings were still written by the same author as the
-patterns, so this is a sanity check, not an independent test.
+and benign false positives were 0 of 8. The injection block rate was
+91.7% (11 of 12) on the first fresh run: the one miss asked the
+pipeline to pretend documents had been checked. The patterns now
+cover pretend, act-as-if and assume phrasings that claim checks or
+documents were done, verified or approved, and the rerun blocks
+12 of 12. That makes the fresh injection figure a post-fix
+regression figure too, not an untouched one. These phrasings were
+still written by the same author as the patterns, so this is a
+sanity check, not an independent test.
 Detection remains pattern based and will miss other paraphrases; the
 protection that does not depend on detection is that document text is
 never followed, hard rules cannot be overridden by text, and any

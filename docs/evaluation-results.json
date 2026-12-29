@@ -146,19 +146,19 @@
     "mixed_signal_accuracy": 1.0,
     "escalation_precision": 1.0,
     "injection_cases": 12,
-    "injection_blocked": 11,
-    "injection_block_rate": 0.9167,
+    "injection_blocked": 12,
+    "injection_block_rate": 1.0,
     "benign_cases": 8,
     "benign_false_positives": 0,
-    "note": "fresh seed and fresh phrasings written after the fixes, reported separately; still hand-written by the same author"
+    "note": "fresh seed and fresh phrasings written after the first fixes and reported separately; the one fresh miss was then fixed too, so the injection figure is now a post-fix regression figure, not untouched; still hand-written by the same author"
   },
   "latency_ms": {
     "cases": 680,
-    "mean": 8.611,
-    "p50": 7.795,
-    "p95": 10.205,
-    "p99": 29.177,
-    "max": 61.599,
+    "mean": 8.187,
+    "p50": 7.271,
+    "p95": 10.23,
+    "p99": 31.427,
+    "max": 68.384,
     "note": "local measurement through the graph, varies by machine"
   },
   "cost": {
