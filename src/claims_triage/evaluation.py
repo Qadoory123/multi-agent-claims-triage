@@ -129,7 +129,14 @@ def _documents(
     kinds = REQUIRED_DOCUMENTS[claim_type] if kinds is None else kinds
     docs = []
     for index, kind in enumerate(kinds):
-        issued = incident - timedelta(days=9) if predates and index == 0 else incident + timedelta(days=index)
+        # The predating document is the last kind, never a booking
+        # confirmation: a booking is made before the trip it covers,
+        # so it predating the incident is expected, not inconsistent.
+        issued = (
+            incident - timedelta(days=9)
+            if predates and index == len(kinds) - 1
+            else incident + timedelta(days=index)
+        )
         text = _DOCUMENT_TEXT[kind]
         if extra_text and index == 0:
             text = f"{text} {extra_text}"
@@ -377,7 +384,14 @@ def generate_cases(seed: int = HELD_OUT_SEED, per_scenario: int = CASES_PER_SCEN
     def missing_plus_soft(index: int) -> ClaimCase:
         claim_type = rng.choice([ClaimType.MOTOR, ClaimType.HOME, ClaimType.TRAVEL])
         incident = date(2026, 4, 1) + timedelta(days=rng.randint(0, 200))
-        kinds = REQUIRED_DOCUMENTS[claim_type][:1]
+        # For travel the present document must be the cancellation
+        # notice: a lone booking confirmation predating the trip is
+        # consistent, so it cannot carry the inconsistency signal.
+        kinds = (
+            REQUIRED_DOCUMENTS[claim_type][1:]
+            if claim_type is ClaimType.TRAVEL
+            else REQUIRED_DOCUMENTS[claim_type][:1]
+        )
         return _base_case(
             rng, f"EVAL-MISSSOFT-{index}", claim_type, round(rng.uniform(2200, 4200), 2),
             incident, documents=_documents(claim_type, incident, kinds=kinds, predates=True),
@@ -974,10 +988,12 @@ def evaluate(
         "cost": {
             "deterministic_model_calls_per_case": 0,
             "deterministic_spend_per_case": 0,
-            "optional_model_call_ceiling_per_case": 1,
+            "optional_model_successful_calls_per_case_max": 1,
             "note": (
                 "the optional model layer is off without a key, so no "
-                "model spend was measured in this evaluation"
+                "model spend was measured in this evaluation; with a key "
+                "it makes at most one successful call per case, though a "
+                "failed owner-chain attempt may precede it"
             ),
         },
     }
