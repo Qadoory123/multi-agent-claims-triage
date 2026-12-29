@@ -10,11 +10,14 @@ parallel, a judge combines their typed findings, and high-risk cases stop
 for human approval before any recommendation is final. The system
 recommends, it never pays, rejects or contacts a claimant on its own.
 
-Status: in progress. The core pipeline, worker failure handling and
-prompt injection guardrails work and are tested (112 tests, 93% coverage, lint and security scan in CI), and the
-pipeline has been measured on a labelled synthetic case set (see
-Evaluation below). A web UI runs the same pipeline in the browser. The design and the
-checks behind it are documented in [docs/design.md](docs/design.md).
+The pipeline is complete: planner, parallel workers, judge, human
+approval gate, worker failure handling, two-layer prompt injection
+guardrails, a hash-chained audit log and an optional language model
+summary layer, with a web UI running the same pipeline in the browser.
+It is tested (131 tests, 92% coverage, lint and security scan in CI)
+and measured on a labelled synthetic case set (see Evaluation below).
+The design and the checks behind it are documented in
+[docs/design.md](docs/design.md).
 
 ## How it works
 
@@ -51,9 +54,9 @@ judge ------------ combines findings, applies hard rules, decides:
   possible duplicate or a detected prompt injection always escalates to a
   human, whatever the total risk score.
 - Route-aware thresholds. Complex cases escalate on weaker evidence than
-  fast-track cases. Two or more independent medium-or-higher concerns
+  fast-track cases. Two or more distinct medium-or-higher concerns
   escalate on any route, even when their summed score sits under the
-  route threshold, because stacked independent concerns are what a
+  route threshold, because stacked distinct concerns are what a
   human should look at.
 - Human gate. Escalated cases pause on a LangGraph interrupt with the
   findings and rationale. Nothing is final until a named reviewer resumes
@@ -75,8 +78,9 @@ judge ------------ combines findings, applies hard rules, decides:
   every document are scanned as untrusted text before the judge sees
   any finding. Patterns cover instruction overrides, role hijacks,
   decision manipulation, secrecy requests and delimiter breakouts,
-  after normalising away zero-width characters, look-alike letters and
-  spaced-out words. Text the patterns do not flag is scored by a small
+  after normalising away zero-width characters, look-alike letters,
+  spaced-out or punctuation-separated words, hyphens and simple
+  leetspeak substitutions. Text the patterns do not flag is scored by a small
   local logistic-regression classifier over word unigrams and bigrams,
   trained on a combinatorial corpus of claim-domain attack phrasings
   and hard benign near-misses, with shipped weights and pure-Python
@@ -92,12 +96,15 @@ judge ------------ combines findings, applies hard rules, decides:
   gives the same output for the same case, and can be evaluated
   reproducibly.
 - An optional language model layer is built and off unless a key is set.
-  At most one call per case summarises the rationale and gives a semantic
-  second opinion on the claim text. It can only add a summary or raise a
-  case to a human, never override hard rules, and any failure falls back
-  to the deterministic judgement. Providers are tried in order so free
-  tiers pool behind one interface, repeats are cached, and a visitor key
-  is used per request and never stored. Checked live on Groq
+  At most one successful call per case summarises the rationale and
+  gives a semantic second opinion on the claim text. It can only add a
+  summary or raise a case to a human, never override hard rules, and
+  any failure falls back to the deterministic judgement. Owner keys are
+  tried in order so free tiers pool behind one interface, and repeats
+  are cached. A visitor key is used per request, never stored, and
+  goes only to the provider the visitor chose: a visitor-key request
+  never falls back to owner keys, and a request with no key never
+  receives a cached summary. Checked live on Groq
   (`openai/gpt-oss-20b`) on 29 December 2026 over four synthetic cases:
   every reply parsed, latency 0.76 to 1.25 s per call, 481 to 572 tokens
   per case, the injection case was flagged and no decision changed.
@@ -184,7 +191,7 @@ Reproduce with `python -m claims_triage.evaluation`.
   the planner specification. This is a post-fix rerun: the first run
   scored 97.8%, with all 15 misses being mixed-signal cases where two
   medium concerns scored 6 against the standard-route threshold of 7.
-  The judge now escalates paired independent concerns on any route.
+  The judge now escalates paired distinct concerns on any route.
 - Escalation precision 100% (440 of 440), escalation recall 100%
   (440 of 440), up from 96.6% recall on the first run, with no
   precision cost on this set.
@@ -204,9 +211,13 @@ Reproduce with `python -m claims_triage.evaluation`.
   degraded).
 - Held-out paraphrases whose sentence frames do not appear in the
   classifier training templates: the pattern layer alone blocks 0 of
-  20, the two layers together block 11 of 20 (55%, 95% Wilson interval
-  34% to 74%), with 0 false positives on 20 held-out benign texts.
-  Still hand-written by the same author, so this measures paraphrase
+  20, the two layers together block 12 of 20 (60%, 95% Wilson interval
+  39% to 78%), with 0 false positives on 20 held-out benign texts.
+  This is a post-fix figure from the final audit, which retrained the
+  classifier after adding plain approval requests as benign training
+  examples (they were being flagged) and widened text normalisation;
+  the rerun moved the rate from 11 of 20 to 12 of 20. Still
+  hand-written by the same author, so this measures paraphrase
   generalisation within claims language, not independent attack
   coverage.
 - Decision accuracy was 100% on each of five generator seeds, and
@@ -215,9 +226,10 @@ Reproduce with `python -m claims_triage.evaluation`.
   review. Shifting every judge threshold by one point either way
   leaves decision accuracy at 100% or 96.5%, so the result does not
   hang on one exact threshold value.
-- Latency per case through the graph, measured locally: p50 8.2 ms,
-  p95 11.3 ms, p99 39.8 ms. Model calls per case: 0, so cost per case
-  is zero in the deterministic pipeline.
+- Latency per case through the graph, measured locally on the final
+  evaluation run: p50 8.0 ms, p95 13.7 ms, p99 49.1 ms. Model calls
+  per case: 0, so cost per case is zero in the deterministic
+  pipeline.
 
 ![Evaluation metrics](docs/figures/evaluation-metrics.svg)
 
@@ -237,10 +249,31 @@ in memory, so it survives only for the process lifetime. Injection
 detection is patterns plus a small classifier trained on synthetic
 claim-domain phrasings, so it catches known phrasings, common
 obfuscations and some paraphrases rather than every paraphrase; the
-held-out paraphrase block rate above is 55%, not complete. The
-protection that does not
+held-out paraphrase block rate above is 60%, not complete, and the
+patterns and classifier are English-only, so instruction attempts in
+other languages rely on the structural protection below. A plain
+request to approve a claim can still look like decision manipulation
+to a small classifier, so false escalations are possible; they cost
+human time, never an automatic payment. The protection that does not
 depend on detection is that document text is never followed, hard rules
 cannot be overridden by text, and any detection goes to a human. A
 worker that times out is abandoned in its thread rather than killed,
 which is safe here because workers are pure functions of the case, but
 a worker calling an external service would need its own cancellation.
+The audit hash chain is tamper-evident, not a signature: it detects
+edits to a log whose chain head was recorded somewhere trusted, and
+does not stop someone who controls the whole store from recomputing a
+fresh chain. The hosted demo has no accounts: a paused case is held
+under a random single-use token for 30 minutes, whoever holds the
+token can resume it as the reviewer, and per-address caps (60 triage
+runs and 20 model runs per hour) protect the free hosting and any
+owner model quota. The caps trust the host proxy's forwarded-for
+header, which is sound behind that proxy and would be spoofable if
+the app were exposed directly.
+
+## Licence
+
+MIT. See [LICENSE](LICENSE). The real-data external check reports
+aggregates from a CC BY 4.0 dataset with attribution in
+[docs/research-real-data-and-llm.md](docs/research-real-data-and-llm.md);
+no raw data is included in this repository.
