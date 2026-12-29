@@ -7,7 +7,7 @@ for human approval before any recommendation is final. The system
 recommends, it never pays, rejects or contacts a claimant on its own.
 
 Status: in progress. The core pipeline, worker failure handling and
-prompt injection guardrails work and are tested (91 tests, 97% coverage, lint and security scan in CI), and the
+prompt injection guardrails work and are tested (99 tests, 93% coverage, lint and security scan in CI), and the
 pipeline has been measured on a labelled synthetic case set (see
 Evaluation below). A live demo is not built yet. The design and the
 checks behind it are documented in [docs/design.md](docs/design.md).
@@ -87,13 +87,20 @@ judge ------------ combines findings, applies hard rules, decides:
 - The core pipeline is deterministic and needs no API key. It runs free,
   gives the same output for the same case, and can be evaluated
   reproducibly.
-- An optional language model step can summarise the judge rationale. It is
-  limited to one call per case, it cannot override the hard rules, and the
-  pipeline falls back to the deterministic rationale when no key is set or
-  the free quota is exhausted. The reasoning and the free-tier limits
-  behind this are in [docs/design.md](docs/design.md).
-- Cases are synthetic. No real claims, no personal data, and no external
-  dataset licence to depend on.
+- An optional language model layer is built and off unless a key is set.
+  At most one call per case summarises the rationale and gives a semantic
+  second opinion on the claim text. It can only add a summary or raise a
+  case to a human, never override hard rules, and any failure falls back
+  to the deterministic judgement. Providers are tried in order so free
+  tiers pool behind one interface, repeats are cached, and a visitor key
+  is used per request and never stored. No live model results are claimed
+  yet because no key exists; tests use fake providers.
+- Cases are synthetic, with one real-data external check kept separate:
+  aggregate history and amount statistics on a real Spanish motor
+  portfolio (CC BY 4.0), run by `scripts/external_check.py`, raw data
+  never committed. The dataset and free-tier research, with rejection
+  reasons, is in
+  [docs/research-real-data-and-llm.md](docs/research-real-data-and-llm.md).
 - Document text is treated as untrusted data. Instructions hidden in a
   claim document are detected, logged and ignored, never followed.
 
