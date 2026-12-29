@@ -1,0 +1,17 @@
+# Free Render web service for the live demo. No payment details and no
+# paid instance: the free plan sleeps when idle, so the first visit after
+# a break can take up to a minute. No API key is set here; the demo runs
+# deterministically, and visitors may supply their own free key per
+# request. An owner key can be added in the Render dashboard environment
+# later, never in this file.
+services:
+  - type: web
+    name: multi-agent-claims-triage
+    runtime: python
+    plan: free
+    buildCommand: pip install .
+    startCommand: python -m claims_triage.web
+    healthCheckPath: /api/health
+    envVars:
+      - key: PYTHON_VERSION
+        value: "3.12.7"
