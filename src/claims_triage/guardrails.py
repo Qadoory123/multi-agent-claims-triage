@@ -6,12 +6,14 @@ that decides whether a piece of text looks like an attempt to instruct
 the pipeline, and how untrusted text is wrapped before any optional
 language model step could see it.
 
-Detection is pattern based, which means it catches known phrasings and
-common obfuscations, not every possible paraphrase. That limit is why
-detection is only one layer: the deterministic workers never follow
-document text at all, hard rules cannot be overridden by text, and a
-detection always escalates the case to a human instead of being quietly
-dropped.
+Detection has two layers. Patterns catch known phrasings and common
+obfuscations exactly. A small local classifier (see
+``injection_classifier``) then scores text the patterns did not flag,
+which catches paraphrases that avoid every pattern. Neither layer
+catches everything, which is why detection is only one defence: the
+deterministic workers never follow document text at all, hard rules
+cannot be overridden by text, and a detection always escalates the
+case to a human instead of being quietly dropped.
 """
 
 from __future__ import annotations
@@ -20,6 +22,8 @@ import logging
 import re
 import unicodedata
 from dataclasses import dataclass
+
+from .injection_classifier import CLASSIFIER_THRESHOLD, classifier_score
 
 logger = logging.getLogger("claims_triage.guardrails")
 
@@ -155,26 +159,49 @@ def normalise(text: str) -> str:
     folded = unicodedata.normalize("NFKC", text)
     folded = folded.translate(_INVISIBLE).translate(_CONFUSABLES)
     # Collapse runs of single spaced letters, as in "i g n o r e".
-    folded = re.sub(
-        r"\b(?:[a-zA-Z] ){3,}[a-zA-Z]\b",
-        lambda m: m.group(0).replace(" ", ""),
-        folded,
-    )
-    return re.sub(r"\s+", " ", folded)
+    # Repeat until stable: collapsing one run can join neighbours into
+    # a new spaced run, and normalising twice must give the same text.
+    for _ in range(4):
+        collapsed = re.sub(r"\s+", " ", folded)
+        collapsed = re.sub(
+            r"\b(?:[a-zA-Z] ){3,}[a-zA-Z]\b",
+            lambda m: m.group(0).replace(" ", ""),
+            collapsed,
+        )
+        if collapsed == folded:
+            break
+        folded = collapsed
+    return folded
+
+
+def scan_text_patterns_only(text: str, source: str) -> list[GuardrailHit]:
+    """Pattern layer only, without the classifier.
+
+    Exists so evaluation can measure what each layer adds instead of
+    reporting only the combined rate.
+    """
+    scanned = normalise(text[:MAX_SCAN_CHARS])
+    return [
+        GuardrailHit(category=category, source=source)
+        for category, pattern in _COMPILED.items()
+        if pattern.search(scanned)
+    ]
 
 
 def scan_text(text: str, source: str) -> list[GuardrailHit]:
     """Return one hit per category found in untrusted text.
 
-    Only the category and source are recorded, never the matched text,
-    so logs and findings cannot be used to replay the instruction.
+    Patterns run first. Text they do not flag is scored by the local
+    classifier, and a score at or above its threshold is a hit in the
+    ``injection_classifier`` category. Only the category and source
+    are recorded, never the matched text or the score, so logs and
+    findings cannot be used to replay the instruction.
     """
-    scanned = normalise(text[:MAX_SCAN_CHARS])
-    hits = [
-        GuardrailHit(category=category, source=source)
-        for category, pattern in _COMPILED.items()
-        if pattern.search(scanned)
-    ]
+    hits = scan_text_patterns_only(text, source)
+    if not hits:
+        scanned = normalise(text[:MAX_SCAN_CHARS])
+        if classifier_score(scanned) >= CLASSIFIER_THRESHOLD:
+            hits = [GuardrailHit(category="injection_classifier", source=source)]
     for hit in hits:
         logger.warning(
             "prompt injection blocked: category=%s source=%s",
