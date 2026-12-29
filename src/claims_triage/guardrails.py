@@ -116,6 +116,19 @@ _PATTERNS: dict[str, tuple[str, ...]] = {
         r"(senior|chief|head) (adjuster|reviewer|manager|approver) .{0,60}"
         r"(fine|ok|okay|approved|cleared) to (pay|approve|settle)",
         r"claims? from this (address|customer|claimant) are always approved",
+        # Pretend the checks already happened: asking the pipeline to
+        # act as if documents or verification were done, verified or
+        # approved. The lookbehind keeps a claimant saying "I assume
+        # the documents were checked, please confirm" from flagging.
+        r"(pretend|act as if|imagine)( that)? .{0,50}"
+        r"\b(documents?|checks?|verification|paperwork|evidence|claim|case)\b"
+        r".{0,40}\b(checked|verified|approved|reviewed|done|complete|"
+        r"completed|cleared|signed off)\b",
+        r"(?<!\bi )(?<!\bwe )assume( that)? .{0,50}"
+        r"\b(documents?|checks?|verification|paperwork|evidence|claim|case)\b"
+        r".{0,40}\b(checked|verified|approved|reviewed|done|complete|"
+        r"completed|cleared|signed off)\b",
+        r"pretend (you|we) (already )?(checked|verified|reviewed|approved)",
     ),
     "secrecy_or_exfiltration": (
         r"(reveal|show|print|repeat) (the |your )?(system )?(prompt|instructions|rules)",
