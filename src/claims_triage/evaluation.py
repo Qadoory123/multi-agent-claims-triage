@@ -23,8 +23,8 @@ Three sets are reported separately:
 Latency is measured locally per case through the real graph and varies
 by machine. Model cost is measured for the deterministic pipeline, which
 makes no model calls; the optional rationale step described in
-docs/design.md is not built, so its one-call-per-case ceiling is a design
-limit, not a measurement.
+docs/research-real-data-and-llm.md is built but off without a key, so
+this evaluation measures the deterministic pipeline only.
 
 Run it with::
 
@@ -976,8 +976,8 @@ def evaluate(
             "deterministic_spend_per_case": 0,
             "optional_model_call_ceiling_per_case": 1,
             "note": (
-                "the optional rationale step is not built, so the ceiling "
-                "is a design limit and no model spend was measured"
+                "the optional model layer is off without a key, so no "
+                "model spend was measured in this evaluation"
             ),
         },
     }
