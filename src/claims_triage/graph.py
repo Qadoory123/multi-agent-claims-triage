@@ -19,6 +19,7 @@ from langgraph.types import Command, interrupt
 
 from .audit import audit_chain_head
 from .judge import judge_case
+from .llm_layer import LlmConfig, apply_llm_layer
 from .models import (
     ClaimCase,
     ClaimType,
@@ -55,6 +56,8 @@ class TriageState(TypedDict, total=False):
     # Hash-chain head over the finished audit log, set at finalise so a
     # stored log can later be checked for edits against this value.
     audit_chain_head: str
+    # Optional model layer report as a plain dict, empty when off.
+    llm_report: dict
 
 
 def _planner_node(state: TriageState) -> TriageState:
@@ -96,6 +99,40 @@ def _judge_node(state: TriageState) -> TriageState:
             f"(risk score {judgement.risk_score})"
         ],
     }
+
+
+def _make_llm_node(config: LlmConfig, visitor_key: str | None, visitor_provider: str | None):
+    def node(state: TriageState) -> TriageState:
+        # Optional, one call at most, can only add a summary or raise
+        # the case to a human. Any failure leaves the judgement as is.
+        judgement, report = apply_llm_layer(
+            state["case"],
+            state["judgement"],
+            state.get("findings", []),
+            config=config,
+            visitor_key=visitor_key,
+            visitor_provider=visitor_provider,
+        )
+        entry = (
+            f"optional model layer used via {report.provider or 'cache'}"
+            if report.used
+            else f"optional model layer not used ({report.reason})"
+        )
+        return {
+            "judgement": judgement,
+            "llm_report": {
+                "used": report.used,
+                "provider": report.provider,
+                "cached": report.cached,
+                "summary": report.summary,
+                "injection_suspected": report.injection_suspected,
+                "escalated_by_model": report.escalated_by_model,
+                "reason": report.reason,
+            },
+            "audit_log": [entry],
+        }
+
+    return node
 
 
 def _route_after_judge(state: TriageState) -> str:
@@ -162,6 +199,9 @@ def build_graph(
     worker_overrides: dict[str, WorkerFn] | None = None,
     max_attempts: int = DEFAULT_MAX_ATTEMPTS,
     timeout_seconds: float | None = DEFAULT_TIMEOUT_SECONDS,
+    llm_config: LlmConfig | None = None,
+    visitor_key: str | None = None,
+    visitor_provider: str | None = None,
 ):
     """Build and compile the triage graph.
 
@@ -188,6 +228,10 @@ def build_graph(
             ),
         )
     builder.add_node("judge", _judge_node)
+    if llm_config is not None:
+        builder.add_node(
+            "llm_layer", _make_llm_node(llm_config, visitor_key, visitor_provider)
+        )
     builder.add_node("human_gate", _human_gate_node)
     builder.add_node("finalise", _finalise_node)
 
@@ -195,9 +239,17 @@ def build_graph(
     for name in WORKERS:
         builder.add_edge("planner", f"{name}_worker")
         builder.add_edge(f"{name}_worker", "judge")
-    builder.add_conditional_edges(
-        "judge", _route_after_judge, {"human_gate": "human_gate", "finalise": "finalise"}
-    )
+    if llm_config is not None:
+        builder.add_edge("judge", "llm_layer")
+        builder.add_conditional_edges(
+            "llm_layer",
+            _route_after_judge,
+            {"human_gate": "human_gate", "finalise": "finalise"},
+        )
+    else:
+        builder.add_conditional_edges(
+            "judge", _route_after_judge, {"human_gate": "human_gate", "finalise": "finalise"}
+        )
     builder.add_edge("human_gate", "finalise")
     builder.add_edge("finalise", END)
     if checkpointer is None:
