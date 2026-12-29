@@ -1,9 +1,14 @@
 """Judge: combines worker findings into one recommendation.
 
 Hard rules beat scores. Any finding flagged ``hard_rule`` escalates the
-case to a human whatever the total score says. Otherwise the judge sums
-severity scores and compares them with a threshold set by the planner
-route, so complex cases escalate on weaker evidence than fast-track ones.
+case to a human whatever the total score says. Two or more independent
+medium-or-higher soft concerns also escalate whatever the route: one
+concern on its own is routine, but independent concerns stacking up is
+exactly what a human should look at, and a summed score can sit just
+under a route threshold while that is happening. Otherwise the judge
+sums severity scores and compares them with a threshold set by the
+planner route, so complex cases escalate on weaker evidence than
+fast-track ones.
 
 Worker failure arrives here as an ordinary finding. A failed critical
 worker is a hard rule, so it escalates. A failed non-critical worker is
@@ -14,7 +19,7 @@ workers either way so a degraded decision never looks complete.
 
 from __future__ import annotations
 
-from .models import Decision, Finding, Judgement, Route
+from .models import Decision, Finding, Judgement, Route, Severity
 
 # Escalate when the summed severity score reaches this value.
 ESCALATION_THRESHOLD: dict[Route, int] = {
@@ -50,6 +55,33 @@ def judge_case(route: Route, findings: list[Finding]) -> Judgement:
                 + degraded_note
             ),
             hard_rules_triggered=hard,
+            degraded_workers=degraded,
+        )
+
+    # Independent soft concerns: distinct signals, medium or higher, not
+    # hard rules (handled above) and not worker-failure flags, whose
+    # escalation behaviour is defined separately below. Two of these
+    # escalate on every route, even when their summed score sits under
+    # the route threshold.
+    soft_concerns = tuple(
+        dict.fromkeys(
+            f.signal
+            for f in ordered
+            if not f.hard_rule
+            and f.severity in (Severity.MEDIUM, Severity.HIGH)
+            and f.signal not in ("critical_worker_failed", "worker_failed_degraded")
+        )
+    )
+    if len(soft_concerns) >= 2:
+        return Judgement(
+            decision=Decision.ESCALATE_TO_HUMAN,
+            risk_score=score,
+            rationale=(
+                "Escalated to a human: two or more independent concerns "
+                f"were found ({', '.join(soft_concerns)}), so a human "
+                "reviews the case even though no single concern or the "
+                "total score required it." + degraded_note
+            ),
             degraded_workers=degraded,
         )
 
