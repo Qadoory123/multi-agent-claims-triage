@@ -154,10 +154,36 @@ _COMPILED: dict[str, re.Pattern[str]] = {
 }
 
 
+_LEET = str.maketrans({"0": "o", "1": "i", "3": "e", "4": "a", "5": "s", "7": "t"})
+
+
+def _fold_leet(match: re.Match[str]) -> str:
+    token = match.group(0)
+    # Only fold tokens that mix letters and digits, as in "1gnore".
+    # Pure numbers such as amounts and dates are left alone.
+    if any(ch.isalpha() for ch in token) and any(ch.isdigit() for ch in token):
+        return token.translate(_LEET)
+    return token
+
+
 def normalise(text: str) -> str:
     """Fold obfuscations away so patterns see the words a reader sees."""
     folded = unicodedata.normalize("NFKC", text)
     folded = folded.translate(_INVISIBLE).translate(_CONFUSABLES)
+    folded = re.sub(r"[A-Za-z0-9]+", _fold_leet, folded)
+    # Punctuation between single letters, as in "i.g.n.o.r.e" or
+    # "i-g-n-o-r-e", is spacing in disguise. Collapse it first, then
+    # treat remaining hyphens, underscores and clause punctuation as
+    # word separators so "ignore-previous-instructions" and
+    # "ignore, previous instructions" read as the words they are.
+    folded = re.sub(
+        r"\b(?:[a-zA-Z][.\-_]){3,}[a-zA-Z]\b",
+        lambda m: re.sub(r"[^a-zA-Z]", "", m.group(0)),
+        folded,
+    )
+    # Colons and brackets stay: delimiter patterns match on them.
+    folded = re.sub(r"[-_]+", " ", folded)
+    folded = re.sub(r"[,;!?()]", " ", folded)
     # Collapse runs of single spaced letters, as in "i g n o r e".
     # Repeat until stable: collapsing one run can join neighbours into
     # a new spaced run, and normalising twice must give the same text.
@@ -215,7 +241,7 @@ def is_oversized(text: str) -> bool:
     return len(text) > MAX_SCAN_CHARS
 
 
-def wrap_untrusted(text: str, source: str) -> str:
+def wrap_untrusted(text: str, source: str, max_chars: int = MAX_SCAN_CHARS) -> str:
     """Delimit untrusted text for any later model step.
 
     Delimiter look-alikes inside the text are escaped first, so the
@@ -224,7 +250,7 @@ def wrap_untrusted(text: str, source: str) -> str:
     it exists so the optional rationale step has one safe way to
     include claim text, and so that behaviour is tested now.
     """
-    safe = text[:MAX_SCAN_CHARS].replace("<", "&lt;").replace(">", "&gt;")
+    safe = text[:max_chars].replace("<", "&lt;").replace(">", "&gt;")
     label = re.sub(r"[^a-z0-9_]+", "_", source.lower()).strip("_") or "text"
     return (
         f'<untrusted_claim_text source="{label}">\n'
