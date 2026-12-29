@@ -152,17 +152,17 @@ def test_judge_threshold_depends_on_route():
     assert judge_case(Route.FAST_TRACK, findings).decision is Decision.RECOMMEND_APPROVE
 
 
-def test_judge_two_independent_concerns_escalate_on_any_route():
+def test_judge_two_distinct_concerns_escalate_on_any_route():
     findings = [
         Finding("amount", "amount_above_typical_range", Severity.MEDIUM, "x", 1.0),
         Finding("document", "missing_documents", Severity.MEDIUM, "y", 1.0),
     ]
     # Score 6 sits under the standard and fast-track thresholds, but two
-    # independent medium concerns go to a human regardless of route.
+    # distinct medium concerns go to a human regardless of route.
     for route in Route:
         judgement = judge_case(route, findings)
         assert judgement.decision is Decision.ESCALATE_TO_HUMAN
-        assert "two or more independent concerns" in judgement.rationale
+        assert "two or more distinct concerns" in judgement.rationale
         assert "missing_documents" in judgement.rationale
 
 
@@ -171,7 +171,7 @@ def test_judge_single_or_minor_concerns_do_not_escalate():
     assert judge_case(Route.STANDARD, single).decision is Decision.RECOMMEND_APPROVE
     minor = [*single, Finding("amount", "round_amount", Severity.LOW, "y", 0.8)]
     assert judge_case(Route.STANDARD, minor).decision is Decision.RECOMMEND_APPROVE
-    # The same signal twice is one concern, not two independent ones.
+    # The same signal twice is one concern, not two distinct ones.
     repeated = [*single, Finding("history", "frequent_claims", Severity.MEDIUM, "z", 0.9)]
     assert judge_case(Route.STANDARD, repeated).decision is Decision.RECOMMEND_APPROVE
 

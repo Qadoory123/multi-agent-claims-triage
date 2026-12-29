@@ -132,9 +132,15 @@ def test_cache_makes_repeat_free():
     cache = _fresh_cache()
     apply_llm_layer(CASE, JUDGEMENT, FINDINGS, CONFIG, environ=ENV,
                     transport=transport, cache=cache)
-    _, report = apply_llm_layer(CASE, JUDGEMENT, FINDINGS, CONFIG, environ={},
+    _, report = apply_llm_layer(CASE, JUDGEMENT, FINDINGS, CONFIG, environ=ENV,
                                  transport=transport, cache=cache)
     assert len(calls) == 1 and report.cached and report.used
+    # A request with no key available does not receive the cached
+    # summary another request paid quota for.
+    _, report = apply_llm_layer(CASE, JUDGEMENT, FINDINGS, CONFIG, environ={},
+                                 transport=transport, cache=cache)
+    assert len(calls) == 1 and not report.used
+    assert report.reason == "no key available"
 
 
 def test_visitor_key_used_once_and_not_logged(caplog):
