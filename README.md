@@ -7,7 +7,7 @@ for human approval before any recommendation is final. The system
 recommends, it never pays, rejects or contacts a claimant on its own.
 
 Status: in progress. The core pipeline, worker failure handling and
-prompt injection guardrails work and are tested (55 tests), and the
+prompt injection guardrails work and are tested (72 tests), and the
 pipeline has been measured on a labelled synthetic case set (see
 Evaluation below). A live demo is not built yet. The design and the
 checks behind it are documented in [docs/design.md](docs/design.md).
@@ -47,7 +47,10 @@ judge ------------ combines findings, applies hard rules, decides:
   possible duplicate or a detected prompt injection always escalates to a
   human, whatever the total risk score.
 - Route-aware thresholds. Complex cases escalate on weaker evidence than
-  fast-track cases.
+  fast-track cases. Two or more independent medium-or-higher concerns
+  escalate on any route, even when their summed score sits under the
+  route threshold, because stacked independent concerns are what a
+  human should look at.
 - Human gate. Escalated cases pause on a LangGraph interrupt with the
   findings and rationale. Nothing is final until a named reviewer resumes
   the graph with approve, reject or request documents.
@@ -141,20 +144,27 @@ Full method, figures and misses are in
 in [docs/evaluation-results.json](docs/evaluation-results.json).
 Reproduce with `python -m claims_triage.evaluation`.
 
-- Decision accuracy 97.8% (665 of 680), routing accuracy 100% against
-  the planner specification.
-- Escalation precision 100% (425 of 425), escalation recall 96.6%
-  (425 of 440). All 15 misses are mixed-signal cases where two medium
-  concerns scored 6 against the standard-route threshold of 7.
-- Adversarial prompt injection block rate 70.8% (17 of 24 hand-written
-  phrasings, including paraphrases), with 0 false positives on 12
-  benign near-miss texts.
+- Decision accuracy 100% (680 of 680), routing accuracy 100% against
+  the planner specification. This is a post-fix rerun: the first run
+  scored 97.8%, with all 15 misses being mixed-signal cases where two
+  medium concerns scored 6 against the standard-route threshold of 7.
+  The judge now escalates paired independent concerns on any route.
+- Escalation precision 100% (440 of 440), escalation recall 100%
+  (440 of 440), up from 96.6% recall on the first run, with no
+  precision cost on this set.
+- Adversarial prompt injection block rate 100% (24 of 24 hand-written
+  phrasings, including paraphrases), up from 70.8% on the first run,
+  with 0 false positives on 12 benign near-miss texts. On a fresh
+  validation set (new seed, new phrasings written after the fixes),
+  decision accuracy was 100% and the block rate was 91.7% (11 of 12),
+  with 0 false positives on 8 benign texts. Full detail and the
+  post-fix caveat are in docs/evaluation.md.
 - Each worker forced to fail once recovered on retry in 25 of 25 clean
   cases, and permanent failure was handled safely in 25 of 25 per
   worker (critical workers escalate, the others finish flagged
   degraded).
-- Latency per case through the graph, measured locally: p50 7.5 ms,
-  p95 10.9 ms, p99 18.0 ms. Model calls per case: 0, so cost per case
+- Latency per case through the graph, measured locally: p50 7.8 ms,
+  p95 10.2 ms, p99 29.2 ms. Model calls per case: 0, so cost per case
   is zero in the deterministic pipeline.
 
 ![Evaluation metrics](docs/figures/evaluation-metrics.svg)
