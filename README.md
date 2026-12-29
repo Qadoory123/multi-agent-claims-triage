@@ -1,5 +1,9 @@
 # Multi-agent claims triage
 
+**Live demo:** https://multi-agent-claims-triage.onrender.com
+(free instance, so the first visit after inactivity can take up to a
+minute to wake)
+
 A multi-agent pipeline for insurance claims triage, built with LangGraph.
 A planner routes each case, four workers check separate signals in
 parallel, a judge combines their typed findings, and high-risk cases stop
