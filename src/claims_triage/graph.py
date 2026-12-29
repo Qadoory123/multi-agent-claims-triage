@@ -102,17 +102,25 @@ def _judge_node(state: TriageState) -> TriageState:
 
 
 def _make_llm_node(config: LlmConfig, visitor_key: str | None, visitor_provider: str | None):
+    # Held in a one-item holder so the key can be dropped as soon as the
+    # node has run: a graph paused at the human gate must not keep a
+    # visitor key alive in its closure while it waits.
+    key_holder = [visitor_key]
+
     def node(state: TriageState) -> TriageState:
         # Optional, one call at most, can only add a summary or raise
         # the case to a human. Any failure leaves the judgement as is.
-        judgement, report = apply_llm_layer(
-            state["case"],
-            state["judgement"],
-            state.get("findings", []),
-            config=config,
-            visitor_key=visitor_key,
-            visitor_provider=visitor_provider,
-        )
+        try:
+            judgement, report = apply_llm_layer(
+                state["case"],
+                state["judgement"],
+                state.get("findings", []),
+                config=config,
+                visitor_key=key_holder[0],
+                visitor_provider=visitor_provider,
+            )
+        finally:
+            key_holder[0] = None
         entry = (
             f"optional model layer used via {report.provider or 'cache'}"
             if report.used
