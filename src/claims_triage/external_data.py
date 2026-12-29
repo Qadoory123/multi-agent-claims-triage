@@ -27,6 +27,7 @@ import statistics
 import urllib.request
 from collections import defaultdict
 from dataclasses import dataclass
+from datetime import datetime
 from pathlib import Path
 
 DATASET_DOI = "10.17632/5cxyb5fp4f.2"
@@ -42,6 +43,9 @@ ATTRIBUTION = (
 @dataclass(frozen=True)
 class ExternalCheck:
     rows: int
+    contracts: int
+    claim_rate_by_renewal_year: dict[str, float]
+    loss_ratio: float
     claim_rate: float
     repeat_claim_rate: float
     # Next-year claim rate by prior-year claim count bucket.
@@ -78,7 +82,7 @@ def analyse_rows(rows: list[dict]) -> ExternalCheck:
         by_policyholder[str(row.get("ID", ""))].append(row)
     buckets: dict[str, list[float]] = defaultdict(list)
     for history in by_policyholder.values():
-        ordered = sorted(history, key=lambda r: str(r.get("Date_renewal", "")))
+        ordered = sorted(history, key=_renewal_date)
         for previous, current in itertools.pairwise(ordered):
             prior = _float(previous, "N_claims_year")
             bucket = "0" if prior == 0 else "1" if prior == 1 else "2+"
@@ -99,8 +103,20 @@ def analyse_rows(rows: list[dict]) -> ExternalCheck:
         reverse=True,
     )
     top_decile = costs[: max(1, len(costs) // 10)] if costs else []
+    by_year: dict[str, list[float]] = defaultdict(list)
+    for row in rows:
+        year = _renewal_date(row).year
+        if year:
+            by_year[str(year)].append(1.0 if _float(row, "N_claims_year") > 0 else 0.0)
+    total_premium = sum(_float(r, "Premium") for r in rows)
     return ExternalCheck(
         rows=len(rows),
+        contracts=len(by_policyholder),
+        claim_rate_by_renewal_year={
+            year: round(statistics.mean(values), 4)
+            for year, values in sorted(by_year.items())
+        },
+        loss_ratio=round(sum(costs) / total_premium, 4) if total_premium else 0.0,
         claim_rate=round(claim_rate, 4),
         repeat_claim_rate=round(repeat_rate, 4),
         next_year_claim_rate_by_prior=next_year,
@@ -109,6 +125,21 @@ def analyse_rows(rows: list[dict]) -> ExternalCheck:
         cost_to_premium_p99=round(ratios[int(len(ratios) * 0.99)], 3) if ratios else 0.0,
         top_decile_cost_share=round(sum(top_decile) / sum(costs), 4) if costs else 0.0,
     )
+
+
+def _renewal_date(row: dict) -> datetime:
+    """Renewal date from the real file (Date_last_renewal, DD/MM/YYYY).
+
+    Falls back to an ISO Date_renewal column so older fixtures still
+    parse. Unparseable dates sort first instead of crashing the check.
+    """
+    raw = str(row.get("Date_last_renewal") or row.get("Date_renewal") or "").strip()
+    for fmt in ("%d/%m/%Y", "%Y-%m-%d"):
+        try:
+            return datetime.strptime(raw, fmt)
+        except ValueError:
+            continue
+    return datetime.min
 
 
 def parse_csv(text: str) -> list[dict]:
