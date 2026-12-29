@@ -157,10 +157,10 @@ move with the offset, which is why the curve is flat near zero.
 Latency is a local measurement through the real graph on the machine
 that ran the evaluation, including worker threads, and will differ
 elsewhere. Cost is zero model calls per case in the deterministic
-pipeline. The optional rationale step described in
-[design.md](design.md) is not built, so its one-call-per-case ceiling
-is a design limit, not a measured figure, and no model spend was
-measured.
+pipeline. The optional model layer described in
+[research-real-data-and-llm.md](research-real-data-and-llm.md) is built
+but off without a key, so this evaluation measures the deterministic
+pipeline only and no model spend was measured.
 
 ## Reproducing
 

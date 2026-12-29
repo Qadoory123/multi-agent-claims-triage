@@ -264,17 +264,17 @@
   },
   "latency_ms": {
     "cases": 680,
-    "mean": 9.301,
-    "p50": 8.15,
-    "p95": 11.26,
-    "p99": 39.767,
-    "max": 102.941,
+    "mean": 10.661,
+    "p50": 9.14,
+    "p95": 13.983,
+    "p99": 43.859,
+    "max": 91.341,
     "note": "local measurement through the graph, varies by machine"
   },
   "cost": {
     "deterministic_model_calls_per_case": 0,
     "deterministic_spend_per_case": 0,
     "optional_model_call_ceiling_per_case": 1,
-    "note": "the optional rationale step is not built, so the ceiling is a design limit and no model spend was measured"
+    "note": "the optional model layer is off without a key, so no model spend was measured in this evaluation"
   }
 }
