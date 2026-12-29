@@ -11,17 +11,17 @@ import math
 import re
 from dataclasses import dataclass, field
 from datetime import date
-from enum import Enum
+from enum import StrEnum
 
 
-class ClaimType(str, Enum):
+class ClaimType(StrEnum):
     MOTOR = "motor"
     HOME = "home"
     TRAVEL = "travel"
     HEALTH = "health"
 
 
-class Severity(str, Enum):
+class Severity(StrEnum):
     INFO = "info"
     LOW = "low"
     MEDIUM = "medium"
@@ -39,7 +39,7 @@ class Severity(str, Enum):
         }[self]
 
 
-class Route(str, Enum):
+class Route(StrEnum):
     """Planner routes. The route sets how cautiously the judge escalates."""
 
     FAST_TRACK = "fast_track"
@@ -47,13 +47,13 @@ class Route(str, Enum):
     COMPLEX = "complex"
 
 
-class Decision(str, Enum):
+class Decision(StrEnum):
     RECOMMEND_APPROVE = "recommend_approve"
     REQUEST_DOCUMENTS = "request_documents"
     ESCALATE_TO_HUMAN = "escalate_to_human"
 
 
-class HumanAction(str, Enum):
+class HumanAction(StrEnum):
     APPROVE = "approve"
     REJECT = "reject"
     REQUEST_DOCUMENTS = "request_documents"
@@ -162,7 +162,7 @@ class HumanDecision:
     note: str = ""
 
     @classmethod
-    def from_payload(cls, payload: object) -> "HumanDecision":
+    def from_payload(cls, payload: object) -> HumanDecision:
         if not isinstance(payload, dict):
             raise ValueError("human decision must be a mapping")
         try:

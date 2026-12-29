@@ -245,7 +245,7 @@ def amount_worker(case: ClaimCase) -> list[Finding]:
             )
         )
 
-    low, high = TYPICAL_RANGE[case.claim_type]
+    _low, high = TYPICAL_RANGE[case.claim_type]
     if case.amount > high:
         findings.append(
             Finding(
