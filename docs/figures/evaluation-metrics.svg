@@ -8,20 +8,20 @@
 <text class="value" x="680" y="66">100.0%</text>
 <text class="label" x="16" y="102">Decision accuracy</text>
 <rect x="300" y="86" width="370" height="18" fill="#eaeef2"/>
-<rect x="300" y="86" width="361.8" height="18" fill="#2f6f4e"/>
-<text class="value" x="680" y="100">97.8%</text>
+<rect x="300" y="86" width="370.0" height="18" fill="#2f6f4e"/>
+<text class="value" x="680" y="100">100.0%</text>
 <text class="label" x="16" y="136">Escalation precision</text>
 <rect x="300" y="120" width="370" height="18" fill="#eaeef2"/>
 <rect x="300" y="120" width="370.0" height="18" fill="#2f6f4e"/>
 <text class="value" x="680" y="134">100.0%</text>
 <text class="label" x="16" y="170">Escalation recall</text>
 <rect x="300" y="154" width="370" height="18" fill="#eaeef2"/>
-<rect x="300" y="154" width="357.4" height="18" fill="#2f6f4e"/>
-<text class="value" x="680" y="168">96.6%</text>
+<rect x="300" y="154" width="370.0" height="18" fill="#2f6f4e"/>
+<text class="value" x="680" y="168">100.0%</text>
 <text class="label" x="16" y="204">Adversarial injection block rate</text>
 <rect x="300" y="188" width="370" height="18" fill="#eaeef2"/>
-<rect x="300" y="188" width="262.1" height="18" fill="#2f6f4e"/>
-<text class="value" x="680" y="202">70.8%</text>
+<rect x="300" y="188" width="370.0" height="18" fill="#2f6f4e"/>
+<text class="value" x="680" y="202">100.0%</text>
 <text class="label" x="16" y="238">Transient worker failure recovery</text>
 <rect x="300" y="222" width="370" height="18" fill="#eaeef2"/>
 <rect x="300" y="222" width="370.0" height="18" fill="#2f6f4e"/>

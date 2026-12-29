@@ -7,7 +7,7 @@
 <text class="label" x="288" y="66" text-anchor="middle">request docs</text>
 <text class="label" x="380" y="66" text-anchor="middle">escalate</text>
 <text class="label" x="140" y="124" text-anchor="end">approve</text>
-<rect x="152" y="76" width="88" height="88" fill="#2f6f4e" fill-opacity="0.38"/>
+<rect x="152" y="76" width="88" height="88" fill="#2f6f4e" fill-opacity="0.37"/>
 <text class="cell" x="196" y="125" text-anchor="middle" fill="#1f2328">155</text>
 <rect x="244" y="76" width="88" height="88" fill="#b42318" fill-opacity="0.04"/>
 <text class="cell" x="288" y="125" text-anchor="middle" fill="#1f2328">0</text>
@@ -21,10 +21,10 @@
 <rect x="336" y="168" width="88" height="88" fill="#b42318" fill-opacity="0.04"/>
 <text class="cell" x="380" y="217" text-anchor="middle" fill="#1f2328">0</text>
 <text class="label" x="140" y="308" text-anchor="end">escalate</text>
-<rect x="152" y="260" width="88" height="88" fill="#b42318" fill-opacity="0.09"/>
-<text class="cell" x="196" y="309" text-anchor="middle" fill="#1f2328">5</text>
-<rect x="244" y="260" width="88" height="88" fill="#b42318" fill-opacity="0.10"/>
-<text class="cell" x="288" y="309" text-anchor="middle" fill="#1f2328">10</text>
+<rect x="152" y="260" width="88" height="88" fill="#b42318" fill-opacity="0.04"/>
+<text class="cell" x="196" y="309" text-anchor="middle" fill="#1f2328">0</text>
+<rect x="244" y="260" width="88" height="88" fill="#b42318" fill-opacity="0.04"/>
+<text class="cell" x="288" y="309" text-anchor="middle" fill="#1f2328">0</text>
 <rect x="336" y="260" width="88" height="88" fill="#2f6f4e" fill-opacity="0.90"/>
-<text class="cell" x="380" y="309" text-anchor="middle" fill="#ffffff">425</text>
+<text class="cell" x="380" y="309" text-anchor="middle" fill="#ffffff">440</text>
 </svg>
