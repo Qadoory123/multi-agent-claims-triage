@@ -93,8 +93,13 @@ judge ------------ combines findings, applies hard rules, decides:
   case to a human, never override hard rules, and any failure falls back
   to the deterministic judgement. Providers are tried in order so free
   tiers pool behind one interface, repeats are cached, and a visitor key
-  is used per request and never stored. No live model results are claimed
-  yet because no key exists; tests use fake providers.
+  is used per request and never stored. Checked live on Groq
+  (`openai/gpt-oss-20b`) on 29 December 2026 over four synthetic cases:
+  every reply parsed, latency 0.76 to 1.25 s per call, 481 to 572 tokens
+  per case, the injection case was flagged and no decision changed.
+  That is a wiring check on a tiny sample, not a quality benchmark;
+  method and limits are in
+  [docs/research-real-data-and-llm.md](docs/research-real-data-and-llm.md).
 - Cases are synthetic, with one real-data external check kept separate:
   on a real Spanish motor portfolio (105,555 policy-years, CC BY 4.0,
   doi:10.17632/5cxyb5fp4f.2), 18.6% of rows claim, median claim cost
