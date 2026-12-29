@@ -29,7 +29,15 @@ ESCALATION_THRESHOLD: dict[Route, int] = {
 }
 
 
-def judge_case(route: Route, findings: list[Finding]) -> Judgement:
+def judge_case(
+    route: Route, findings: list[Finding], threshold_offset: int = 0
+) -> Judgement:
+    """Decide a case from its findings.
+
+    ``threshold_offset`` shifts every route threshold by the same amount
+    and exists for threshold-sensitivity analysis in evaluation. The
+    pipeline itself always uses the default offset of zero.
+    """
     ordered = sorted(findings, key=lambda f: (f.worker, f.signal))
     score = sum(f.severity.score for f in ordered)
     hard = tuple(f.signal for f in ordered if f.hard_rule)
@@ -85,7 +93,7 @@ def judge_case(route: Route, findings: list[Finding]) -> Judgement:
             degraded_workers=degraded,
         )
 
-    threshold = ESCALATION_THRESHOLD[route]
+    threshold = ESCALATION_THRESHOLD[route] + threshold_offset
     if score >= threshold:
         concerns = [f.signal for f in ordered if f.severity.score > 0]
         return Judgement(
