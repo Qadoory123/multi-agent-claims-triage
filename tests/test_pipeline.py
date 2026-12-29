@@ -169,10 +169,10 @@ def test_judge_two_independent_concerns_escalate_on_any_route():
 def test_judge_single_or_minor_concerns_do_not_escalate():
     single = [Finding("history", "frequent_claims", Severity.MEDIUM, "x", 0.9)]
     assert judge_case(Route.STANDARD, single).decision is Decision.RECOMMEND_APPROVE
-    minor = single + [Finding("amount", "round_amount", Severity.LOW, "y", 0.8)]
+    minor = [*single, Finding("amount", "round_amount", Severity.LOW, "y", 0.8)]
     assert judge_case(Route.STANDARD, minor).decision is Decision.RECOMMEND_APPROVE
     # The same signal twice is one concern, not two independent ones.
-    repeated = single + [Finding("history", "frequent_claims", Severity.MEDIUM, "z", 0.9)]
+    repeated = [*single, Finding("history", "frequent_claims", Severity.MEDIUM, "z", 0.9)]
     assert judge_case(Route.STANDARD, repeated).decision is Decision.RECOMMEND_APPROVE
 
 

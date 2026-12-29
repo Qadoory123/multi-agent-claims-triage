@@ -12,8 +12,8 @@ import pytest
 
 from claims_triage.graph import build_graph, resume_case, run_case
 from claims_triage.guardrails import MAX_SCAN_CHARS, scan_text, wrap_untrusted
-from claims_triage.models import Decision, Document, Finding, Route, Severity
 from claims_triage.judge import judge_case
+from claims_triage.models import Decision, Document, Finding, Route, Severity
 from claims_triage.resilience import (
     make_failing_worker,
     make_flaky_worker,
