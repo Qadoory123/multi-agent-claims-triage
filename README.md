@@ -7,7 +7,7 @@ for human approval before any recommendation is final. The system
 recommends, it never pays, rejects or contacts a claimant on its own.
 
 Status: in progress. The core pipeline, worker failure handling and
-prompt injection guardrails work and are tested (80 tests), and the
+prompt injection guardrails work and are tested (91 tests, 97% coverage, lint and security scan in CI), and the
 pipeline has been measured on a labelled synthetic case set (see
 Evaluation below). A live demo is not built yet. The design and the
 checks behind it are documented in [docs/design.md](docs/design.md).
@@ -56,7 +56,10 @@ judge ------------ combines findings, applies hard rules, decides:
   the graph with approve, reject or request documents.
 - Audit log. Every node appends to a per-case audit log in the graph
   state, and failures and blocked injections are also written to the
-  standard Python log under `claims_triage`.
+  standard Python log under `claims_triage`. The log is hash-chained:
+  the human gate payload and the final state carry the chain head, so
+  editing, deleting or reordering a stored entry is detectable by
+  recomputing the chain.
 - Failure handling. A worker that raises, times out or returns a
   malformed handoff is retried once. If it fails again, the failure
   becomes a typed finding instead of killing the case. Coverage and
@@ -64,15 +67,20 @@ judge ------------ combines findings, applies hard rules, decides:
   their failure escalates to a human. History and amount failures
   degrade the judgement with a visible flag naming the missing checks,
   and complex cases escalate on that flag alone.
-- Prompt injection guardrails. The case description and every document
-  are scanned as untrusted text before the judge sees any finding.
-  Detection covers instruction overrides, role hijacks, decision
-  manipulation, secrecy requests and delimiter breakouts, after
-  normalising away zero-width characters, look-alike letters and
-  spaced-out words. A detection is a hard rule, it is logged by
-  category and source only, and the matched text is never copied into
-  findings or logs. Oversized text is scanned up to a cap and flagged
-  as truncated instead of being silently skipped.
+- Prompt injection guardrails, two layers. The case description and
+  every document are scanned as untrusted text before the judge sees
+  any finding. Patterns cover instruction overrides, role hijacks,
+  decision manipulation, secrecy requests and delimiter breakouts,
+  after normalising away zero-width characters, look-alike letters and
+  spaced-out words. Text the patterns do not flag is scored by a small
+  local logistic-regression classifier over word unigrams and bigrams,
+  trained on a combinatorial corpus of claim-domain attack phrasings
+  and hard benign near-misses, with shipped weights and pure-Python
+  inference: no model download, no API key, no extra dependency. A
+  detection from either layer is a hard rule, it is logged by category
+  and source only, and the matched text is never copied into findings
+  or logs. Oversized text is scanned up to a cap and flagged as
+  truncated instead of being silently skipped.
 
 ## Design choices in short
 
@@ -166,8 +174,21 @@ Reproduce with `python -m claims_triage.evaluation`.
   cases, and permanent failure was handled safely in 25 of 25 per
   worker (critical workers escalate, the others finish flagged
   degraded).
-- Latency per case through the graph, measured locally: p50 7.3 ms,
-  p95 10.2 ms, p99 31.4 ms. Model calls per case: 0, so cost per case
+- Held-out paraphrases whose sentence frames do not appear in the
+  classifier training templates: the pattern layer alone blocks 0 of
+  20, the two layers together block 11 of 20 (55%, 95% Wilson interval
+  34% to 74%), with 0 false positives on 20 held-out benign texts.
+  Still hand-written by the same author, so this measures paraphrase
+  generalisation within claims language, not independent attack
+  coverage.
+- Decision accuracy was 100% on each of five generator seeds, and
+  reweighting per-scenario escalation rates to a stated illustrative
+  portfolio mix gives 100 escalations per 1,000 claims for human
+  review. Shifting every judge threshold by one point either way
+  leaves decision accuracy at 100% or 96.5%, so the result does not
+  hang on one exact threshold value.
+- Latency per case through the graph, measured locally: p50 8.2 ms,
+  p95 11.3 ms, p99 39.8 ms. Model calls per case: 0, so cost per case
   is zero in the deterministic pipeline.
 
 ![Evaluation metrics](docs/figures/evaluation-metrics.svg)
@@ -185,8 +206,11 @@ on real insurance claims, and no such claim is made here. Typical amount
 ranges in the amount worker are illustrative bands for the synthetic
 cases, not market statistics. Paused human-approval state is checkpointed
 in memory, so it survives only for the process lifetime. Injection
-detection is pattern based, so it catches known phrasings and common
-obfuscations rather than every paraphrase; the protection that does not
+detection is patterns plus a small classifier trained on synthetic
+claim-domain phrasings, so it catches known phrasings, common
+obfuscations and some paraphrases rather than every paraphrase; the
+held-out paraphrase block rate above is 55%, not complete. The
+protection that does not
 depend on detection is that document text is never followed, hard rules
 cannot be overridden by text, and any detection goes to a human. A
 worker that times out is abandoned in its thread rather than killed,
