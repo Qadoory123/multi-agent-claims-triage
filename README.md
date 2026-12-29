@@ -96,10 +96,13 @@ judge ------------ combines findings, applies hard rules, decides:
   is used per request and never stored. No live model results are claimed
   yet because no key exists; tests use fake providers.
 - Cases are synthetic, with one real-data external check kept separate:
-  aggregate history and amount statistics on a real Spanish motor
-  portfolio (CC BY 4.0), run by `scripts/external_check.py`, raw data
-  never committed. The dataset and free-tier research, with rejection
-  reasons, is in
+  on a real Spanish motor portfolio (105,555 policy-years, CC BY 4.0,
+  doi:10.17632/5cxyb5fp4f.2), 18.6% of rows claim, median claim cost
+  is 0.91 times premium with a heavy tail (p99 25.86), and contracts
+  with two or more claims claim again next year 50.9% of the time,
+  with period effects confounding the rest. Aggregates only, raw data
+  never committed, run by `scripts/external_check.py`. Full method,
+  limits and dataset research are in
   [docs/research-real-data-and-llm.md](docs/research-real-data-and-llm.md).
 - Document text is treated as untrusted data. Instructions hidden in a
   claim document are detected, logged and ignored, never followed.
