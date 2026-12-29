@@ -15,6 +15,7 @@ in-memory checkpointer the graph already uses.
 
 from __future__ import annotations
 
+import ipaddress
 import json
 import os
 import secrets
@@ -26,13 +27,15 @@ from http import HTTPStatus
 
 from .graph import build_graph, resume_case, run_case
 from .llm_layer import LlmConfig
-from .models import ClaimCase, ClaimType, Document, Policy, PriorClaim
+from .models import ClaimCase, ClaimType, Document, HumanDecision, Policy, PriorClaim
 from .resilience import make_failing_worker, make_flaky_worker
 from .samples import SAMPLE_CASES
 from .workers import WORKERS
 
 MAX_BODY_BYTES = 64 * 1024
 MAX_TEXT_CHARS = 8_000
+MAX_DOCUMENTS = 10
+MAX_VISITOR_KEY_CHARS = 512
 SESSION_TTL_SECONDS = 30 * 60
 MAX_SESSIONS = 200
 # Per-address caps inside a rolling hour. Deterministic runs are cheap;
@@ -103,6 +106,15 @@ class _RateLimiter:
     def allow(self, key: str) -> bool:
         now = time.monotonic()
         with self._lock:
+            if len(self._hits) > 4096:
+                # Bound memory: forget addresses whose hour has passed.
+                stale = [
+                    address
+                    for address, hits in self._hits.items()
+                    if not hits or hits[-1] < now - 3600
+                ]
+                for address in stale:
+                    del self._hits[address]
             hits = self._hits[key]
             while hits and hits[0] < now - 3600:
                 hits.popleft()
@@ -132,6 +144,8 @@ def _parse_date(value: object, field: str) -> date:
 def case_from_payload(payload: dict) -> ClaimCase:
     """Build a case from a sample id or from custom form fields."""
     sample_id = payload.get("sample_id")
+    if sample_id is not None and not isinstance(sample_id, str):
+        raise ValueError("sample_id must be a string")
     if sample_id:
         for make_case in SAMPLE_CASES:
             case = make_case()
@@ -144,24 +158,37 @@ def case_from_payload(payload: dict) -> ClaimCase:
     except ValueError as exc:
         allowed = ", ".join(t.value for t in ClaimType)
         raise ValueError(f"claim_type must be one of: {allowed}") from exc
+    if isinstance(payload.get("amount"), bool):
+        raise ValueError("amount must be a number")
     try:
         amount = float(payload.get("amount", 0))
     except (TypeError, ValueError) as exc:
         raise ValueError("amount must be a number") from exc
     incident = _parse_date(payload.get("incident_date"), "incident_date")
     filed = _parse_date(payload.get("filed_date"), "filed_date")
+    if not isinstance(payload.get("description", ""), str):
+        raise ValueError("description must be text")
     description = str(payload.get("description", "")).strip()
     if not description:
         raise ValueError("description cannot be empty")
     if len(description) > MAX_TEXT_CHARS:
         raise ValueError(f"description is over {MAX_TEXT_CHARS} characters")
 
+    raw_documents = payload.get("documents") or []
+    if not isinstance(raw_documents, list) or len(raw_documents) > MAX_DOCUMENTS:
+        raise ValueError(f"documents must be a list of at most {MAX_DOCUMENTS}")
     documents = []
-    for entry in payload.get("documents") or []:
+    for entry in raw_documents:
         if not isinstance(entry, dict):
             raise ValueError("each document must be an object with kind and text")
+        if not isinstance(entry.get("kind", ""), str) or not isinstance(
+            entry.get("text", ""), str
+        ):
+            raise ValueError("document kind and text must be text")
         kind = str(entry.get("kind", "")).strip()
         text = str(entry.get("text", "")).strip()
+        if len(kind) > 64:
+            raise ValueError("document kind is over 64 characters")
         if not kind or not text:
             continue
         if len(text) > MAX_TEXT_CHARS:
@@ -176,10 +203,16 @@ def case_from_payload(payload: dict) -> ClaimCase:
         prior_claims.append(
             PriorClaim(incident_date=incident, amount=amount, claim_type=claim_type)
         )
+    if isinstance(payload.get("prior_claims"), bool):
+        raise ValueError("prior_claims must be a whole number")
     try:
         extra_priors = int(payload.get("prior_claims", 0) or 0)
     except (TypeError, ValueError) as exc:
         raise ValueError("prior_claims must be a whole number") from exc
+    if isinstance(payload.get("prior_claims"), float) and not float(
+        payload["prior_claims"]
+    ).is_integer():
+        raise ValueError("prior_claims must be a whole number")
     if not 0 <= extra_priors <= 10:
         raise ValueError("prior_claims must be between 0 and 10")
     for index in range(extra_priors):
@@ -242,11 +275,40 @@ def _serialise_state(state: dict) -> dict:
     }
 
 
-def _owner_key_present() -> bool:
+def _owner_model_route_present() -> bool:
+    """True when a request with no visitor key could still spend quota."""
+    if os.environ.get("LLM_LAYER", "on").lower() in ("off", "0", "false"):
+        return False
+    if os.environ.get("LLM_KEYLESS", "").lower() in ("on", "1", "true"):
+        return True
+    if os.environ.get("CLOUDFLARE_API_TOKEN") and os.environ.get(
+        "CLOUDFLARE_ACCOUNT_ID"
+    ):
+        return True
     return any(
         os.environ.get(name)
         for name in ("GROQ_API_KEY", "GEMINI_API_KEY", "OPENROUTER_API_KEY")
     )
+
+
+def _client_address(environ) -> str:
+    """Visitor address for rate caps.
+
+    The hosted demo sits behind the host's proxy, so REMOTE_ADDR is the
+    proxy and every visitor would share one cap. The first
+    X-Forwarded-For entry is the visitor address the proxy saw. That
+    header is trusted here because the host proxy is the only way in;
+    exposed directly without a proxy it could be spoofed, which only
+    weakens the demo caps, never the pipeline decisions.
+    """
+    forwarded = environ.get("HTTP_X_FORWARDED_FOR", "")
+    first = forwarded.split(",")[0].strip()
+    if first:
+        try:
+            return str(ipaddress.ip_address(first))
+        except ValueError:
+            pass
+    return environ.get("REMOTE_ADDR", "unknown")
 
 
 def create_app():
@@ -254,29 +316,40 @@ def create_app():
     sessions = _Sessions()
     triage_limiter = _RateLimiter(TRIAGE_LIMIT_PER_HOUR)
     model_limiter = _RateLimiter(MODEL_LIMIT_PER_HOUR)
+    human_limiter = _RateLimiter(TRIAGE_LIMIT_PER_HOUR)
 
-    def respond(start_response, status, body: bytes, content_type: str):
-        start_response(
-            f"{status.value} {status.phrase}",
-            [
-                ("Content-Type", content_type),
-                ("Content-Length", str(len(body))),
-                ("X-Content-Type-Options", "nosniff"),
-                ("X-Frame-Options", "DENY"),
-                ("Referrer-Policy", "no-referrer"),
-                (
-                    "Content-Security-Policy",
-                    "default-src 'self'; style-src 'unsafe-inline'; "
-                    "script-src 'unsafe-inline'; img-src 'self' data:",
-                ),
-                ("Cache-Control", "no-store"),
-            ],
-        )
+    def respond(start_response, status, body: bytes, content_type: str, environ=None):
+        headers = [
+            ("Content-Type", content_type),
+            ("Content-Length", str(len(body))),
+            ("X-Content-Type-Options", "nosniff"),
+            ("X-Frame-Options", "DENY"),
+            ("Referrer-Policy", "no-referrer"),
+            (
+                "Content-Security-Policy",
+                "default-src 'self'; style-src 'unsafe-inline'; "
+                "script-src 'unsafe-inline'; img-src 'self' data:; "
+                "base-uri 'none'; form-action 'self'; frame-ancestors 'none'",
+            ),
+            ("Cache-Control", "no-store"),
+        ]
+        environ = environ or {}
+        if environ.get("wsgi.url_scheme") == "https" or environ.get(
+            "HTTP_X_FORWARDED_PROTO", ""
+        ).split(",")[0].strip() == "https":
+            headers.append(
+                ("Strict-Transport-Security", "max-age=31536000; includeSubDomains")
+            )
+        start_response(f"{status.value} {status.phrase}", headers)
         return [body]
 
-    def respond_json(start_response, status, data: dict):
+    def respond_json(start_response, status, data: dict, environ=None):
         return respond(
-            start_response, status, json.dumps(data).encode(), "application/json"
+            start_response,
+            status,
+            json.dumps(data).encode(),
+            "application/json",
+            environ=environ,
         )
 
     def read_json(environ) -> dict:
@@ -284,7 +357,9 @@ def create_app():
             length = int(environ.get("CONTENT_LENGTH") or 0)
         except ValueError as exc:
             raise ValueError("bad content length") from exc
-        if length > MAX_BODY_BYTES:
+        if length < 0 or length > MAX_BODY_BYTES:
+            # A negative length would make read() consume the whole
+            # stream with no cap, so it is rejected like an oversized one.
             raise ValueError("request body too large")
         raw = environ["wsgi.input"].read(length) if length else b"{}"
         try:
@@ -296,33 +371,43 @@ def create_app():
         return data
 
     def handle_triage(environ, start_response):
-        address = environ.get("REMOTE_ADDR", "unknown")
+        address = _client_address(environ)
         if not triage_limiter.allow(address):
             return respond_json(
                 start_response,
                 HTTPStatus.TOO_MANY_REQUESTS,
                 {"error": "too many demo runs from this address, try again later"},
+                environ=environ,
             )
         payload = read_json(environ)
         scenario = str(payload.get("failure_scenario", "none"))
         if scenario not in FAILURE_SCENARIOS:
             raise ValueError("unknown failure scenario")
-        visitor_key = str(payload.get("visitor_key") or "").strip() or None
+        raw_key = payload.get("visitor_key") or ""
+        if not isinstance(raw_key, str) or len(raw_key) > MAX_VISITOR_KEY_CHARS:
+            raise ValueError("visitor key is not valid")
+        visitor_key = raw_key.strip() or None
         visitor_provider = str(payload.get("visitor_provider") or "groq")
         if visitor_key and visitor_provider not in VISITOR_PROVIDERS:
             raise ValueError("unknown visitor provider")
-        if (visitor_key or _owner_key_present()) and not model_limiter.allow(address):
-            # Model quota is spent, but the deterministic pipeline still
-            # runs: drop the key rather than refusing the whole case.
+        llm_config = LlmConfig.from_env()
+        model_capped = False
+        if (visitor_key or _owner_model_route_present()) and not model_limiter.allow(
+            address
+        ):
+            # Model quota for this address is spent, but the
+            # deterministic pipeline still runs. The whole model layer
+            # is disabled for this request, not just the visitor key:
+            # dropping only the key would fall through to owner keys
+            # or a cached summary and spend the quota the cap protects.
             visitor_key = None
+            llm_config = LlmConfig(enabled=False)
             model_capped = True
-        else:
-            model_capped = False
 
         case = case_from_payload(payload)
         graph = build_graph(
             worker_overrides=_failure_overrides(scenario),
-            llm_config=LlmConfig.from_env(),
+            llm_config=llm_config,
             visitor_key=visitor_key,
             visitor_provider=visitor_provider if visitor_key else None,
         )
@@ -335,28 +420,45 @@ def create_app():
         if result["paused_for_human"]:
             token = sessions.put((graph, thread_id))
             result["session_id"] = token
-        return respond_json(start_response, HTTPStatus.OK, result)
+        return respond_json(start_response, HTTPStatus.OK, result, environ=environ)
 
     def handle_human(environ, start_response):
+        address = _client_address(environ)
+        if not human_limiter.allow(address):
+            return respond_json(
+                start_response,
+                HTTPStatus.TOO_MANY_REQUESTS,
+                {"error": "too many human decisions from this address, try again later"},
+                environ=environ,
+            )
         payload = read_json(environ)
-        session = sessions.pop(str(payload.get("session_id", "")))
+        # Validate the decision before consuming the single-use
+        # session, so a malformed action does not destroy a paused
+        # case the reviewer still needs to decide.
+        reviewer = str(payload.get("reviewer", "")).strip() or "demo reviewer"
+        decision = HumanDecision.from_payload(
+            {
+                "action": payload.get("action", ""),
+                "reviewer": reviewer,
+                "note": str(payload.get("note", "")),
+            }
+        )
+        session_id = payload.get("session_id", "")
+        session = sessions.pop(session_id if isinstance(session_id, str) else "")
         if session is None:
             return respond_json(
                 start_response,
                 HTTPStatus.GONE,
                 {"error": "this paused case has expired, run it again"},
+                environ=environ,
             )
         graph, thread_id = session
-        action = str(payload.get("action", ""))
-        reviewer = str(payload.get("reviewer", "")).strip() or "demo reviewer"
-        note = str(payload.get("note", ""))
-        try:
-            state = resume_case(graph, thread_id, action, reviewer, note)
-        except ValueError as exc:
-            return respond_json(
-                start_response, HTTPStatus.BAD_REQUEST, {"error": str(exc)}
-            )
-        return respond_json(start_response, HTTPStatus.OK, _serialise_state(state))
+        state = resume_case(
+            graph, thread_id, decision.action.value, decision.reviewer, decision.note
+        )
+        return respond_json(
+            start_response, HTTPStatus.OK, _serialise_state(state), environ=environ
+        )
 
     def app(environ, start_response):
         method = environ.get("REQUEST_METHOD", "GET")
@@ -364,11 +466,18 @@ def create_app():
         try:
             if method == "GET" and path == "/":
                 return respond(
-                    start_response, HTTPStatus.OK, PAGE.encode(), "text/html; charset=utf-8"
+                    start_response,
+                    HTTPStatus.OK,
+                    PAGE.encode(),
+                    "text/html; charset=utf-8",
+                    environ=environ,
                 )
             if method == "GET" and path == "/api/health":
                 return respond_json(
-                    start_response, HTTPStatus.OK, {"status": "ok", "service": "claims-triage"}
+                    start_response,
+                    HTTPStatus.OK,
+                    {"status": "ok", "service": "claims-triage"},
+                    environ=environ,
                 )
             if method == "GET" and path == "/api/samples":
                 samples = []
@@ -378,17 +487,25 @@ def create_app():
                     samples.append(
                         {"id": case.case_id, "label": label, "blurb": blurb}
                     )
-                return respond_json(start_response, HTTPStatus.OK, {"samples": samples})
+                return respond_json(
+                    start_response, HTTPStatus.OK, {"samples": samples}, environ=environ
+                )
             if method == "POST" and path == "/api/triage":
                 return handle_triage(environ, start_response)
             if method == "POST" and path == "/api/human":
                 return handle_human(environ, start_response)
             return respond_json(
-                start_response, HTTPStatus.NOT_FOUND, {"error": "not found"}
+                start_response,
+                HTTPStatus.NOT_FOUND,
+                {"error": "not found"},
+                environ=environ,
             )
         except ValueError as exc:
             return respond_json(
-                start_response, HTTPStatus.BAD_REQUEST, {"error": str(exc)}
+                start_response,
+                HTTPStatus.BAD_REQUEST,
+                {"error": str(exc)},
+                environ=environ,
             )
 
     return app
