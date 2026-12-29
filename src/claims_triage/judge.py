@@ -1,9 +1,9 @@
 """Judge: combines worker findings into one recommendation.
 
 Hard rules beat scores. Any finding flagged ``hard_rule`` escalates the
-case to a human whatever the total score says. Two or more independent
+case to a human whatever the total score says. Two or more distinct
 medium-or-higher soft concerns also escalate whatever the route: one
-concern on its own is routine, but independent concerns stacking up is
+concern on its own is routine, but distinct concerns stacking up is
 exactly what a human should look at, and a summed score can sit just
 under a route threshold while that is happening. Otherwise the judge
 sums severity scores and compares them with a threshold set by the
@@ -40,11 +40,15 @@ def judge_case(
     """
     ordered = sorted(findings, key=lambda f: (f.worker, f.signal))
     score = sum(f.severity.score for f in ordered)
-    hard = tuple(f.signal for f in ordered if f.hard_rule)
+    # Deduplicated: the same hard rule can fire in several documents,
+    # and listing it once per document adds noise, not information.
+    hard = tuple(dict.fromkeys(f.signal for f in ordered if f.hard_rule))
     degraded = tuple(
-        f.worker
-        for f in ordered
-        if f.signal in ("critical_worker_failed", "worker_failed_degraded")
+        dict.fromkeys(
+            f.worker
+            for f in ordered
+            if f.signal in ("critical_worker_failed", "worker_failed_degraded")
+        )
     )
     degraded_note = (
         f" Judged without the {', '.join(degraded)} checks, which failed."
@@ -66,7 +70,7 @@ def judge_case(
             degraded_workers=degraded,
         )
 
-    # Independent soft concerns: distinct signals, medium or higher, not
+    # Distinct soft concerns: distinct signals, medium or higher, not
     # hard rules (handled above) and not worker-failure flags, whose
     # escalation behaviour is defined separately below. Two of these
     # escalate on every route, even when their summed score sits under
@@ -85,7 +89,7 @@ def judge_case(
             decision=Decision.ESCALATE_TO_HUMAN,
             risk_score=score,
             rationale=(
-                "Escalated to a human: two or more independent concerns "
+                "Escalated to a human: two or more distinct concerns "
                 f"were found ({', '.join(soft_concerns)}), so a human "
                 "reviews the case even though no single concern or the "
                 "total score required it." + degraded_note

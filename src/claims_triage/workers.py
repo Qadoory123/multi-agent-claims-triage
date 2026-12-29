@@ -7,6 +7,7 @@ them safe to run as parallel graph branches and easy to test in isolation.
 
 from __future__ import annotations
 
+import re
 from datetime import timedelta
 
 from .guardrails import is_oversized, scan_text
@@ -67,7 +68,13 @@ def coverage_worker(case: ClaimCase) -> list[Finding]:
                 worker="coverage",
                 signal="excluded_cause",
                 severity=Severity.CRITICAL,
-                evidence=f"cause matches policy exclusion: {', '.join(excluded)}",
+                # Cap the list so long cause tags cannot overflow the
+                # finding evidence limit and fail the worker.
+                evidence=(
+                    "cause matches policy exclusion: "
+                    + ", ".join(tag[:40] for tag in excluded[:5])
+                    + (f" and {len(excluded) - 5} more" if len(excluded) > 5 else "")
+                ),
                 confidence=1.0,
                 hard_rule=True,
             )
@@ -107,7 +114,11 @@ def history_worker(case: ClaimCase) -> list[Finding]:
             break
 
     recent_cutoff = case.filed_date - timedelta(days=365)
-    recent = [p for p in case.prior_claims if p.incident_date >= recent_cutoff]
+    # Bounded on both sides: a prior claim dated after this case was
+    # filed is a data error, not recent history.
+    recent = [
+        p for p in case.prior_claims if recent_cutoff <= p.incident_date <= case.filed_date
+    ]
     if len(recent) >= 3:
         findings.append(
             Finding(
@@ -131,9 +142,25 @@ def history_worker(case: ClaimCase) -> list[Finding]:
     return findings
 
 
+def _normalise_kind(kind: str) -> str:
+    """Fold a document label to snake_case for matching.
+
+    Claimants and forms write "Police Report", "police-report" and
+    "police_report" for the same document. Matching on the raw string
+    would report a supplied document as missing.
+    """
+    return re.sub(r"[^a-z0-9]+", "_", kind.strip().lower()).strip("_")
+
+
+# Documents that are naturally issued before the incident. A booking is
+# made before the trip it covers, so a booking confirmation predating a
+# cancellation is expected, not inconsistent.
+_ISSUED_BEFORE_INCIDENT = frozenset({"booking_confirmation"})
+
+
 def document_worker(case: ClaimCase) -> list[Finding]:
     findings: list[Finding] = []
-    present = {doc.kind for doc in case.documents}
+    present = {_normalise_kind(doc.kind) for doc in case.documents}
     missing = [kind for kind in REQUIRED_DOCUMENTS[case.claim_type] if kind not in present]
     if missing:
         findings.append(
@@ -149,8 +176,9 @@ def document_worker(case: ClaimCase) -> list[Finding]:
     # The case description is claimant text too, so it is scanned on
     # the same terms as the documents. Hits record the category and
     # source only, never the matched text.
+    oversized_sources: list[str] = []
     for source, text in [("case_description", case.description)] + [
-        (doc.kind, doc.text) for doc in case.documents
+        (_normalise_kind(doc.kind) or "document", doc.text) for doc in case.documents
     ]:
         for hit in scan_text(text, source):
             findings.append(
@@ -167,33 +195,45 @@ def document_worker(case: ClaimCase) -> list[Finding]:
                 )
             )
         if is_oversized(text):
-            findings.append(
-                Finding(
-                    worker="document",
-                    signal="oversized_text_truncated",
-                    severity=Severity.MEDIUM,
-                    evidence=(
-                        f"{source} is over the scan limit, only the first "
-                        "part was scanned for instruction-like text"
-                    ),
-                    confidence=1.0,
-                )
+            oversized_sources.append(source)
+    if oversized_sources:
+        # One finding however many texts were truncated, so the risk
+        # score counts the concern once instead of once per document.
+        findings.append(
+            Finding(
+                worker="document",
+                signal="oversized_text_truncated",
+                severity=Severity.MEDIUM,
+                evidence=(
+                    "text over the scan limit in "
+                    + ", ".join(oversized_sources[:5])
+                    + ", only the first part was scanned for instruction-like text"
+                ),
+                confidence=1.0,
             )
+        )
 
-    for doc in case.documents:
-        if doc.issued_date is not None and doc.issued_date < case.incident_date:
-            findings.append(
-                Finding(
-                    worker="document",
-                    signal="document_predates_incident",
-                    severity=Severity.HIGH,
-                    evidence=(
-                        f"{doc.kind} issued {doc.issued_date.isoformat()}, before "
-                        f"the incident {case.incident_date.isoformat()}"
-                    ),
-                    confidence=0.95,
-                )
+    predating = [
+        doc
+        for doc in case.documents
+        if doc.issued_date is not None
+        and doc.issued_date < case.incident_date
+        and _normalise_kind(doc.kind) not in _ISSUED_BEFORE_INCIDENT
+    ]
+    if predating:
+        kinds = ", ".join(_normalise_kind(doc.kind) for doc in predating[:5])
+        findings.append(
+            Finding(
+                worker="document",
+                signal="document_predates_incident",
+                severity=Severity.HIGH,
+                evidence=(
+                    f"{kinds} issued before the incident "
+                    f"{case.incident_date.isoformat()}"
+                ),
+                confidence=0.95,
             )
+        )
 
     if not findings:
         findings.append(
@@ -245,7 +285,20 @@ def amount_worker(case: ClaimCase) -> list[Finding]:
             )
         )
 
-    _low, high = TYPICAL_RANGE[case.claim_type]
+    low, high = TYPICAL_RANGE[case.claim_type]
+    if case.amount < low:
+        findings.append(
+            Finding(
+                worker="amount",
+                signal="amount_below_typical_range",
+                severity=Severity.LOW,
+                evidence=(
+                    f"amount {case.amount:.2f} is below the typical "
+                    f"{case.claim_type.value} range from {low:.2f}"
+                ),
+                confidence=0.5,
+            )
+        )
     if case.amount > high:
         findings.append(
             Finding(

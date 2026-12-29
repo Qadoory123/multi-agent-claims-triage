@@ -71,8 +71,8 @@ class Policy:
     def __post_init__(self) -> None:
         if self.end_date < self.start_date:
             raise ValueError("policy end_date is before start_date")
-        if self.limit <= 0:
-            raise ValueError("policy limit must be positive")
+        if not math.isfinite(self.limit) or self.limit <= 0:
+            raise ValueError("policy limit must be a finite, positive number")
 
 
 @dataclass(frozen=True)
@@ -83,6 +83,13 @@ class Document:
     text: str
     issued_date: date | None = None
 
+    def __post_init__(self) -> None:
+        # The kind is a short label such as "police_report". Bounding it
+        # here stops claimant-controlled labels from overflowing finding
+        # evidence or audit entries downstream.
+        if not self.kind.strip() or len(self.kind.strip()) > 64:
+            raise ValueError("document kind must be a label of at most 64 characters")
+
 
 @dataclass(frozen=True)
 class PriorClaim:
@@ -90,6 +97,10 @@ class PriorClaim:
     amount: float
     claim_type: ClaimType
     outcome: str = "paid"
+
+    def __post_init__(self) -> None:
+        if not math.isfinite(self.amount) or self.amount < 0:
+            raise ValueError("prior claim amount must be a finite, non-negative number")
 
 
 @dataclass(frozen=True)
