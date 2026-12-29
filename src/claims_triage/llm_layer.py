@@ -37,7 +37,11 @@ logger = logging.getLogger("claims_triage.llm_layer")
 # keep a free tier usable: at one call per case a 100-request daily tier
 # covers 100 cases, and the cache makes repeats free.
 MAX_PROMPT_CHARS = 6_000
-MAX_OUTPUT_TOKENS = 220
+# Reasoning models spend part of this budget thinking before they
+# write the JSON. Live Groq runs on 2026-12-29 used 156 to 220
+# completion tokens for a two-sentence reply, and the 120B model hit
+# a 220 cap, so the ceiling leaves headroom above the visible reply.
+MAX_OUTPUT_TOKENS = 400
 DEFAULT_TIMEOUT_SECONDS = 8.0
 CACHE_MAX_ENTRIES = 256
 
@@ -64,6 +68,12 @@ DEFAULT_PROVIDERS: tuple[Provider, ...] = (
         "GEMINI_API_KEY",
     ),
     Provider("groq", "https://api.groq.com/openai/v1", "openai/gpt-oss-20b", "GROQ_API_KEY"),
+    # Same key, larger model. Groq free limits are per model, so this
+    # is a second daily pool behind the 20B default, tried only when
+    # the 20B call fails or its quota ends.
+    Provider(
+        "groq-120b", "https://api.groq.com/openai/v1", "openai/gpt-oss-120b", "GROQ_API_KEY"
+    ),
     Provider(
         "openrouter",
         "https://openrouter.ai/api/v1",
