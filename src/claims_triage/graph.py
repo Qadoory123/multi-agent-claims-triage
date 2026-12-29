@@ -19,7 +19,7 @@ from langgraph.types import Command, interrupt
 
 from .audit import audit_chain_head
 from .judge import judge_case
-from .llm_layer import LlmConfig, apply_llm_layer
+from .llm_layer import LlmConfig, LlmReport, apply_llm_layer
 from .models import (
     ClaimCase,
     ClaimType,
@@ -119,6 +119,9 @@ def _make_llm_node(config: LlmConfig, visitor_key: str | None, visitor_provider:
                 visitor_key=key_holder[0],
                 visitor_provider=visitor_provider,
             )
+        except Exception:  # the optional layer must never kill a case
+            judgement = state["judgement"]
+            report = LlmReport(used=False, reason="model layer error")
         finally:
             key_holder[0] = None
         entry = (
