@@ -154,6 +154,28 @@ def test_visitor_key_used_once_and_not_logged(caplog):
     assert "visitor-secret" not in caplog.text
 
 
+def test_output_cap_leaves_room_for_reasoning_tokens():
+    # Live reasoning models spent most of a 220-token cap thinking
+    # before writing the JSON reply, so the cap must stay well above
+    # the visible two-sentence summary.
+    seen = {}
+
+    def transport(url, headers, payload, timeout):
+        seen.update(payload)
+        return reply()
+
+    apply_llm_layer(CASE, JUDGEMENT, FINDINGS, CONFIG, environ=ENV,
+                    transport=transport, cache=_fresh_cache())
+    assert seen["max_tokens"] >= 400
+
+
+def test_default_chain_pools_both_groq_models():
+    from claims_triage.llm_layer import DEFAULT_PROVIDERS
+
+    groq = [p for p in DEFAULT_PROVIDERS if p.env_key == "GROQ_API_KEY"]
+    assert [p.model for p in groq] == ["openai/gpt-oss-20b", "openai/gpt-oss-120b"]
+
+
 def _fresh_cache():
     from claims_triage.llm_layer import _Cache
 
