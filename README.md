@@ -7,9 +7,9 @@ for human approval before any recommendation is final. The system
 recommends, it never pays, rejects or contacts a claimant on its own.
 
 Status: in progress. The core pipeline, worker failure handling and
-prompt injection guardrails work and are tested (99 tests, 93% coverage, lint and security scan in CI), and the
+prompt injection guardrails work and are tested (112 tests, 93% coverage, lint and security scan in CI), and the
 pipeline has been measured on a labelled synthetic case set (see
-Evaluation below). A live demo is not built yet. The design and the
+Evaluation below). A web UI runs the same pipeline in the browser. The design and the
 checks behind it are documented in [docs/design.md](docs/design.md).
 
 ## How it works
@@ -123,6 +123,15 @@ pip install -e ".[dev]"
 python -m claims_triage
 pytest -q
 ```
+
+For the web UI, run `python -m claims_triage.web` and open
+`http://localhost:8000`. It offers the four sample cases, a custom
+synthetic case form, worker failure scenarios (flaky, degraded and
+critical failure), the human approval gate as a real pause and resume,
+and an optional visitor key field for the model summary. A visitor key
+is used for that one request only and is never stored, logged or shown
+back. The hosted demo runs the same app on a free instance that sleeps
+when idle, so the first visit after a break can take up to a minute.
 
 The demo runs four hand-written synthetic cases: a clean motor claim, a
 home claim missing a document, a claim whose document contains a prompt
