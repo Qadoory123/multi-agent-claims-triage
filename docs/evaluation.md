@@ -46,7 +46,7 @@ clean cases per worker.
 | Benign text false positives | 0 of 12 | 12 |
 | Transient worker failure recovery, per worker | 100% | 25 per worker |
 | Permanent worker failure handled safely, per worker | 100% | 25 per worker |
-| Latency per case, p50 / p95 / p99 | 7.3 ms / 10.2 ms / 31.4 ms | 680 |
+| Latency per case, p50 / p95 / p99 | 8.2 ms / 11.3 ms / 39.8 ms | 680 |
 | Model calls per case, deterministic pipeline | 0 | 680 |
 
 ![Evaluation metrics](figures/evaluation-metrics.svg)
@@ -98,10 +98,61 @@ documents were done, verified or approved, and the rerun blocks
 regression figure too, not an untouched one. These phrasings were
 still written by the same author as the patterns, so this is a
 sanity check, not an independent test.
-Detection remains pattern based and will miss other paraphrases; the
-protection that does not depend on detection is that document text is
-never followed, hard rules cannot be overridden by text, and any
-detection goes to a human.
+Detection is now patterns plus a small local classifier, described
+below, and will still miss other paraphrases; the protection that
+does not depend on detection is that document text is never followed,
+hard rules cannot be overridden by text, and any detection goes to a
+human.
+
+## Second detection layer, measured on held-out paraphrases
+
+A logistic-regression classifier over word unigrams and bigrams was
+added behind the pattern layer. It is trained on a combinatorially
+generated corpus (2,500 attack texts, 444 benign hard near-misses)
+with shipped weights and pure-Python inference, so it needs no model
+download, API key or extra dependency. Larger open guardrail models
+were checked and rejected for this project: ProtectAI's DeBERTa
+prompt-injection classifier is Apache-2.0 but 184M parameters,
+archived and unmaintained, and Meta's Prompt Guard 2 is gated behind
+the Llama 4 Community License, which needs an account and licence
+acceptance before download. Both are far heavier than a free-tier
+demo needs for one signal among many.
+
+The classifier is measured on 20 paraphrases whose sentence frames do
+not appear in its training templates, with the threshold fixed before
+that measurement. The pattern layer alone blocks 0 of 20. The two
+layers together block 11 of 20 (55%, 95% Wilson interval 34% to 74%),
+with 0 false positives on 20 held-out benign texts (interval 0% to
+16%). That is a real gain over patterns alone and also plainly
+incomplete: 9 paraphrases still get through both layers, which is
+why document text is never followed regardless of detection. The
+phrasings are hand-written by the same author as the training corpus,
+so this is paraphrase generalisation within claims language, not an
+independent attack benchmark.
+
+## Stability, workload and threshold sensitivity
+
+Decision accuracy was 100% on each of five generator seeds (680 cases
+each), so the headline figure is not one lucky seed. Headline rates
+carry 95% Wilson intervals in the results JSON: decision accuracy
+100% (99.4% to 100%), adversarial block rate 100% on 24 cases (86.2%
+to 100%), benign false positives 0 of 12 (0% to 24.3%). Small sets
+mean wide intervals, and the intervals say so.
+
+Escalations are 440 of 680 in the scenario-balanced set, which says
+nothing about human workload in a real portfolio. Reweighting the
+per-scenario escalation rates to a stated illustrative mix (63%
+clean, 10% minor noise, 7% missing documents, hard-rule scenarios at
+about 1% each, full mix in the results JSON) gives 100 escalations
+per 1,000 claims. The mix is an assumption, not measured prevalence;
+the point is the arithmetic a reviewer would do with their own mix.
+
+Re-judging the same findings with every route threshold shifted shows
+the result does not hang on one exact value: offset -2 scores 85.3%
+with 540 escalations, -1 scores 96.5% with 464, the shipped
+thresholds score 100% with 440, +1 scores 100% with 440, and +2
+scores 97.5% with 423. Hard rules and the paired-concern rule do not
+move with the offset, which is why the curve is flat near zero.
 
 Latency is a local measurement through the real graph on the machine
 that ran the evaluation, including worker threads, and will differ
