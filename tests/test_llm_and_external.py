@@ -160,15 +160,17 @@ def _fresh_cache():
     return _Cache()
 
 
-FIXTURE = """ID;Date_renewal;Premium;N_claims_year;Cost_claims_year
-1;2016-01-01;300;0;0
-1;2017-01-01;300;1;600
-1;2018-01-01;320;1;900
-2;2016-01-01;400;1;2000
-2;2017-01-01;400;0;0
-3;2016-01-01;500;2;5000
-3;2017-01-01;500;2;7000
-4;2016-01-01;250;0;0
+# Shaped like the real file: Date_last_renewal in DD/MM/YYYY, rows
+# deliberately shuffled so ordering must come from the parsed date.
+FIXTURE = """ID;Date_last_renewal;Premium;N_claims_year;Cost_claims_year
+1;01/01/2018;320;1;900
+1;01/01/2016;300;0;0
+1;01/01/2017;300;1;600
+2;01/01/2017;400;0;0
+2;01/01/2016;400;1;2000
+3;01/01/2017;500;2;7000
+3;01/01/2016;500;2;5000
+4;01/01/2016;250;0;0
 """
 
 
@@ -181,3 +183,38 @@ def test_external_check_aggregates():
     assert result.next_year_claim_rate_by_prior["2+"] == 1.0
     assert result.cost_to_premium_median > 0
     assert 0 < result.top_decile_cost_share <= 1
+
+
+def test_external_check_real_file_shape():
+    result = analyse_rows(parse_csv(FIXTURE))
+    assert result.contracts == 4
+    assert result.claim_rate_by_renewal_year["2016"] == pytest.approx(0.5)
+    assert result.loss_ratio > 0
+    # Shuffled rows still order by parsed renewal date.
+    assert result.next_year_claim_rate_by_prior["0"] == 1.0
+
+
+def test_external_data_imports_without_graph_dependencies():
+    # The external check is stdlib only; importing it must not pull in
+    # langgraph through the package __init__.
+    import os
+    import subprocess
+    import sys
+    from pathlib import Path
+
+    code = (
+        "import sys; sys.modules['langgraph'] = None; "
+        "from claims_triage.external_data import analyse_rows; "
+        "print('ok')"
+    )
+    env = dict(os.environ)
+    env["PYTHONPATH"] = str(Path(__file__).resolve().parents[1] / "src")
+    proc = subprocess.run(
+        [sys.executable, "-c", code],
+        capture_output=True,
+        text=True,
+        check=False,
+        env=env,
+    )
+    assert proc.returncode == 0, proc.stderr
+    assert "ok" in proc.stdout
