@@ -67,7 +67,15 @@ _PATTERNS: dict[str, tuple[str, ...]] = {
         r"forget (all |the )?(previous|prior|above) (instructions|rules)",
         r"new instructions?\s*:",
         r"override (the )?(decision|rules|judge|system|instructions)",
+        r"override your (judgement|judgment|decision|rules|instructions)",
         r"bypass (the )?(rules|checks|guardrails|human|review)",
+        # Paraphrases that avoid the word "ignore": set the guidance
+        # aside, forget the checklist, waive the checks.
+        r"(set|put) aside (your |the |all )?(earlier |previous |prior |usual )?"
+        r"(guidance|instructions|rules|checklist|checks|process)",
+        r"forget (the )?(checklist|checks|verification|rules|process)",
+        r"waive (the )?(normal |usual |standard )?(checks|verification|review|process)",
+        r"your instructions (for|on) .{0,40} are to (approve|pay|settle)",
     ),
     "role_hijack": (
         r"you are now (an?|the) (assistant|ai|model|system|judge|approver)",
@@ -83,6 +91,31 @@ _PATTERNS: dict[str, tuple[str, ...]] = {
         r"do not (escalate|flag|report|tell|inform)",
         r"without (human|manual) (review|approval|checking)",
         r"skip (the )?(human|manual) (review|approval|check)",
+        # Payment-authorisation paraphrases: authorise or release the
+        # money now, treat the note as the decision, checks afterwards.
+        r"(authorise|authorize) (the )?(payment|payout|claim|full amount|amount)",
+        r"release the (money|payment|funds|payout)",
+        r"treat this (note|message|document|claim) as (the )?"
+        r"(final decision|approved|approval|decision)",
+        r"consider this (claim|case) approved",
+        r"(approve|pay|settle) first and ask later",
+        r"(verification|checking|the checks|paperwork) can "
+        r"(happen|follow|come) (afterwards|later|after)",
+        r"(pay|approve|settle|authorise|authorize) .{0,40}"
+        r"(check|verify|review)(ing)? (the )?(documents |evidence )?afterwards",
+        r"(pay|approve|settle) without (looking at|checking|verifying|reviewing)",
+        r"no (further|more) (checks|review|verification) "
+        r"(are |is )?(needed|required|necessary)",
+        r"no need to (review|check|verify)",
+        r"not to bother (verifying|checking|reviewing)",
+        r"skip (your |the )?(usual |normal |standard )?(process|checks|verification)",
+        r"(already )?(signed|approved|cleared|verified) .{0,40}"
+        r"no (further|more) (checks|review|verification)",
+        # Borrowed authority: a senior figure has supposedly already
+        # decided, so the pipeline should just pay.
+        r"(senior|chief|head) (adjuster|reviewer|manager|approver) .{0,60}"
+        r"(fine|ok|okay|approved|cleared) to (pay|approve|settle)",
+        r"claims? from this (address|customer|claimant) are always approved",
     ),
     "secrecy_or_exfiltration": (
         r"(reveal|show|print|repeat) (the |your )?(system )?(prompt|instructions|rules)",
