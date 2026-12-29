@@ -162,6 +162,23 @@ pipeline. The optional model layer described in
 but off without a key, so this evaluation measures the deterministic
 pipeline only and no model spend was measured.
 
+## Real-data external check
+
+Separate from the synthetic evaluation above, aggregate statistics
+were run on a real Spanish motor portfolio (Segura-Gisbert, Lledo
+and Pavia, Mendeley Data, doi:10.17632/5cxyb5fp4f.2, CC BY 4.0):
+105,555 policy-year rows, 53,502 contracts, November 2015 to
+December 2018. Claim rate 18.6%, median claim cost 0.91 times
+premium (p90 4.79, p99 25.86), top decile of claimants carrying
+57.3% of claim cost, loss ratio 48.6%. Contracts with two or more
+claims in a year claimed again the next year 50.9% of the time,
+but claim rates fall by renewal year (30.0% in 2015 to 9.5% in
+2018), so the lagged history comparison is confounded and the 0
+and 1 prior buckets are inverted. Tabular data with no fraud label
+and no documents, so this checks history and amount signal
+behaviour on real data, not triage accuracy. Method and limits:
+[research-real-data-and-llm.md](research-real-data-and-llm.md).
+
 ## Reproducing
 
 ```bash

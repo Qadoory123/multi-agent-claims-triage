@@ -40,6 +40,39 @@ network. The file host bot-checks some scripted downloads, so the
 documented fallback is downloading the CSV in a browser and passing
 its path.
 
+### External check results, run 29 December 2026
+
+Run on the downloaded archive, SHA-256 verified against the Mendeley
+page, aggregates only. Source: Segura-Gisbert, Lledo and Pavia,
+Dataset of an actual motor vehicle insurance portfolio, Mendeley
+Data, doi:10.17632/5cxyb5fp4f.2, CC BY 4.0.
+
+| Measure | Result |
+| --- | --- |
+| Policy-year rows / contracts | 105,555 / 53,502 |
+| Rows with at least one claim | 18.6% |
+| Rows with two or more claims | 9.6% |
+| Claim rate by renewal year | 2015: 30.0%, 2016: 28.3%, 2017: 17.8%, 2018: 9.5% |
+| Next-year claim rate by prior-year claims | 0 prior: 1.5%, 1 prior: 0.6%, 2 or more: 50.9% |
+| Claim cost / premium, claimants | median 0.91, p90 4.79, p99 25.86 |
+| Share of claim cost from top decile of claimants | 57.3% |
+| Loss ratio, total claim cost / total premium | 48.6% |
+
+What this does and does not show. The amount signal behaves as
+expected on real data: claim cost is heavy-tailed relative to
+premium, the median claimant costs about one annual premium, the
+top decile of claimants carries 57.3% of cost, and the book loss
+ratio is 48.6%. The history signal is only partly supported:
+contracts with two or more claims in a year claim again the next
+year 50.9% of the time, but the 0 and 1 prior buckets are inverted
+(1.5% against 0.6%) and claim rates fall sharply by renewal year,
+so period and observation-window effects confound the lagged
+comparison. The lifetime history column was not used as a
+predictor: it is constant per contract and includes later years,
+so using it would leak. This is a signal-behaviour check on a
+Spanish motor portfolio from 2015 to 2018 with no fraud label and
+no documents, not triage accuracy.
+
 ## Free LLM routes
 
 There is no genuinely free, high-volume, production-grade hosted LLM
