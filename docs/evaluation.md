@@ -38,41 +38,66 @@ clean cases per worker.
 | Measure | Result | Cases |
 | --- | --- | --- |
 | Routing accuracy against the planner specification | 100% | 680 |
-| Decision accuracy | 97.8% (665 of 680) | 680 |
-| Escalation precision | 100% (425 of 425) | 680 |
-| Escalation recall | 96.6% (425 of 440) | 680 |
-| Mixed-signal decision accuracy | 81.3% (65 of 80) | 80 |
-| Adversarial injection block rate | 70.8% (17 of 24) | 24 |
+| Decision accuracy | 100% (680 of 680) | 680 |
+| Escalation precision | 100% (440 of 440) | 680 |
+| Escalation recall | 100% (440 of 440) | 680 |
+| Mixed-signal decision accuracy | 100% (80 of 80) | 80 |
+| Adversarial injection block rate | 100% (24 of 24) | 24 |
 | Benign text false positives | 0 of 12 | 12 |
 | Transient worker failure recovery, per worker | 100% | 25 per worker |
 | Permanent worker failure handled safely, per worker | 100% | 25 per worker |
-| Latency per case, p50 / p95 / p99 | 7.5 ms / 10.9 ms / 18.0 ms | 680 |
+| Latency per case, p50 / p95 / p99 | 7.8 ms / 10.2 ms / 29.2 ms | 680 |
 | Model calls per case, deterministic pipeline | 0 | 680 |
 
 ![Evaluation metrics](figures/evaluation-metrics.svg)
 
 ![Decision confusion matrix](figures/decision-confusion.svg)
 
-## What the misses show
+## What the first run showed, and what changed
 
-All 15 decision misses are mixed-signal cases labelled escalate that
-scored 6 against the standard-route threshold of 7: a missing document
-plus an amount above the typical range, a missing document plus an
-oversized document, and an oversized document plus an amount above the
-typical range. The judge weights those pairs as medium plus medium, so
-two medium concerns on a standard case do not reach a human. That is a
-real behaviour of the current thresholds, reported here rather than
-tuned away after seeing the test set. Every fixed scenario, including
-all hard-rule scenarios, was decided as labelled, and no case was
-escalated that the policy did not label for escalation.
+The first run of this evaluation found two weak points. Mixed-signal
+decision accuracy was 81.3% (65 of 80): all 15 misses were cases with
+two medium concerns scoring 6 against the standard-route threshold of
+7, so they never reached a human. The injection guardrails blocked
+70.8% (17 of 24) of the adversarial phrasings; the 7 misses were
+paraphrases that avoided the known instruction patterns, such as
+asking for payment to be authorised straight away without override
+wording. Escalation precision was 100% and recall was 96.6%.
 
-The injection guardrails blocked 17 of 24 adversarial phrasings. The 7
-misses are paraphrases that avoid the known instruction patterns, such
-as asking for payment to be authorised straight away without using
-override wording. Detection is pattern based, so this gap is expected;
-the protection that does not depend on detection is that document text
-is never followed, hard rules cannot be overridden by text, and any
-detection goes to a human. No benign near-miss text flagged.
+Both were then fixed as policy, not by tuning numbers to the labels.
+The judge now escalates when two or more independent medium-or-higher
+soft concerns are present, on any route, with the concerns named in
+the rationale; the route thresholds are unchanged, and a single
+concern still does not escalate on its own. The guardrail patterns now
+also cover paraphrased instruction and payment-authorisation attempts:
+setting guidance aside, forgetting or waiving the checks, authorising
+or releasing payment, treating a note as the final decision, checks
+afterwards, no further checks needed, and borrowed authority from a
+senior figure. Logging still records category and source only.
+
+The table above is the rerun on the same sets after those fixes, so
+it is a post-fix regression result, not an untouched held-out result:
+the fixes were written knowing what the first run missed, and 100% on
+these sets mainly shows the fixes do what they were meant to do
+without breaking the clean, single-concern or benign cases. There was
+no precision cost on this set (still 100%, with recall up from 96.6%
+to 100%), but a real portfolio could pay one, because paired medium
+concerns now always take human time.
+
+As a separate check, the same scenarios were regenerated from a fresh
+seed (20261230) and 12 fresh injection phrasings plus 8 fresh benign
+texts were written in different words from the patterns. On that
+fresh validation set, decision accuracy and mixed-signal accuracy
+were both 100% (680 and 80 cases), escalation precision was 100%,
+the injection block rate was 91.7% (11 of 12), and benign false
+positives were 0 of 8. The one fresh miss asked the pipeline to
+pretend documents had been checked, which the patterns do not cover.
+These phrasings were still written by the same author as the
+patterns, so this is a sanity check, not an independent test.
+Detection remains pattern based and will miss other paraphrases; the
+protection that does not depend on detection is that document text is
+never followed, hard rules cannot be overridden by text, and any
+detection goes to a human.
 
 Latency is a local measurement through the real graph on the machine
 that ran the evaluation, including worker threads, and will differ
