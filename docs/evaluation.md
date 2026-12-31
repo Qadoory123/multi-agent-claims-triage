@@ -1,6 +1,6 @@
 # Evaluation on labelled synthetic cases
 
-Measured on 29 December 2026 by running `python -m claims_triage.evaluation`.
+Measured in December 2026 by running `python -m claims_triage.evaluation`.
 The full machine-readable results are in
 [evaluation-results.json](evaluation-results.json), and the figures in
 [figures/](figures/) are generated from the same run.

@@ -1,6 +1,6 @@
 # Design and weak-point check
 
-Checked on 26 December 2026, before building the pipeline. This document
+Written before building the pipeline, in December 2026. This document
 records the options that were compared, the weak points found, and the
 choices they led to. Figures below are provider limits as published in
 December 2026, not measurements from this project.
@@ -26,12 +26,11 @@ the free tiers that exist in December 2026:
 | Google Gemini | About 500 requests per day on Flash-Lite on one free project, limits not guaranteed, free-tier data may be used to improve products | About 100 | About 500 |
 | Cloudflare Workers AI | 10,000 Neurons per day, then requests fail on the free plan | Depends on model and token counts | Depends on model and token counts |
 
-Sources, all read in December 2026: Groq free plan limits summarised from
-Groq documentation checked 22 December 2026
+Sources: Groq free plan limits
 (https://shahriarlabs.com/products/freelm/free-tiers/groq/), OpenRouter
-free model limits checked 22 December 2026
+free model limits
 (https://shahriarlabs.com/products/freelm/free-tiers/openrouter/),
-Gemini free limits from one free project on 19 December 2026
+Gemini free limits from one free project
 (https://tadadakcode.com/posts/gemini-api-free-tier-limits/), and
 Cloudflare Workers AI pricing
 (https://developers.cloudflare.com/workers-ai/platform/pricing/).

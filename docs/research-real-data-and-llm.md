@@ -1,4 +1,4 @@
-# Real data and free LLM research, checked 29 December 2026
+# Real data and free LLM research
 
 Two questions were searched hard: is there real claims data this
 project can honestly use, and is there a real LLM layer that runs for
@@ -40,7 +40,7 @@ network. The file host bot-checks some scripted downloads, so the
 documented fallback is downloading the CSV in a browser and passing
 its path.
 
-### External check results, run 29 December 2026
+### External check results
 
 Run on the downloaded archive, SHA-256 verified against the Mendeley
 page, aggregates only. Source: Segura-Gisbert, Lledo and Pavia,
@@ -88,7 +88,7 @@ call per case, about 800 input and 150 output tokens:
 | Cloudflare Workers AI | 10,000 Neurons/day, hard stop, roughly 280 to 1,200 cases/day by model | Owner account plus token and account ID | No training on customer content reported | Best owner-pool candidate if the owner creates the account |
 | Pollinations keyless | 100 replies/day/IP, serial, best effort | None | Anonymous is not private | Opt-in fallback only, synthetic data, labelled |
 | Mistral | No free API usage, HTTP 402 | Key exists, does not work free | Not applicable | Rejected |
-| GitHub Models | Retired 30 July 2026 | Dead | Not applicable | Rejected |
+| GitHub Models | Retired July 2026 | Dead | Not applicable | Rejected |
 | Cerebras, SambaNova, Together, Hugging Face hosted | Payment method, credits or PRO required | Card or purchase | Not applicable | Rejected, not zero spend |
 | Cohere trial, NVIDIA NIM trial | Trial terms bar production or public serving | Trial key | NVIDIA may collect content to improve products | Rejected for a public demo |
 | Fireworks, Bytez | Finite starter credit or 7B cap, 1 concurrent | Key | Unclear | Not sustainable as primary |
@@ -111,7 +111,7 @@ hard rule. Timeout, quota error or malformed reply falls back to the
 deterministic judgement. Tests use fake providers for success, quota
 fallback, timeout, malformed output, cache and no-key paths.
 
-### Live Groq check, run 29 December 2026
+### Live Groq check
 
 The project owner created a free Groq key and the layer was run live
 through the real prompt, parsing and escalation-only rule on four
