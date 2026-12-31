@@ -10,14 +10,8 @@ parallel, a judge combines their typed findings, and high-risk cases stop
 for human approval before any recommendation is final. The system
 recommends, it never pays, rejects or contacts a claimant on its own.
 
-The pipeline is complete: planner, parallel workers, judge, human
-approval gate, worker failure handling, two-layer prompt injection
-guardrails, a hash-chained audit log and an optional language model
-summary layer, with a web UI running the same pipeline in the browser.
-It is tested (131 tests, 92% coverage, lint and security scan in CI)
-and measured on a labelled synthetic case set (see Evaluation below).
-The design and the checks behind it are documented in
-[docs/design.md](docs/design.md).
+131 tests, 92% coverage, lint and security scan in CI. Design notes
+are in [docs/design.md](docs/design.md), evaluation below.
 
 ## How it works
 
@@ -46,65 +40,55 @@ judge ------------ combines findings, applies hard rules, decides:
       human approval gate (graph interrupt, resumes with the decision)
 ```
 
-- Typed handoffs. Every worker returns the same finding shape: worker,
-  signal, severity, evidence and confidence. The judge never parses free
-  text from workers.
+- Typed handoffs. Every worker returns worker, signal, severity,
+  evidence and confidence. The judge never parses free text.
 - Hard rules beat scores. An incident outside the policy period, an
   uncovered claim type, an excluded cause, an amount over the limit, a
   possible duplicate or a detected prompt injection always escalates to a
   human, whatever the total risk score.
-- Route-aware thresholds. Complex cases escalate on weaker evidence than
-  fast-track cases. Two or more distinct medium-or-higher concerns
-  escalate on any route, even when their summed score sits under the
-  route threshold, because stacked distinct concerns are what a
-  human should look at.
+- Route-aware thresholds. Complex cases escalate on weaker evidence
+  than fast-track cases. Two or more distinct medium-or-higher concerns
+  escalate on any route, even under the route threshold.
 - Human gate. Escalated cases pause on a LangGraph interrupt with the
   findings and rationale. Nothing is final until a named reviewer resumes
   the graph with approve, reject or request documents.
-- Audit log. Every node appends to a per-case audit log in the graph
-  state, and failures and blocked injections are also written to the
-  standard Python log under `claims_triage`. The log is hash-chained:
-  the human gate payload and the final state carry the chain head, so
-  editing, deleting or reordering a stored entry is detectable by
-  recomputing the chain.
+- Audit log. Every node appends to a per-case log in the graph state;
+  failures and blocked injections also go to the Python log under
+  `claims_triage`. The log is hash-chained, and the human gate payload
+  and final state carry the chain head, so editing, deleting or
+  reordering a stored entry is detectable.
 - Failure handling. A worker that raises, times out or returns a
-  malformed handoff is retried once. If it fails again, the failure
-  becomes a typed finding instead of killing the case. Coverage and
-  document checks are critical because they carry the hard rules, so
-  their failure escalates to a human. History and amount failures
-  degrade the judgement with a visible flag naming the missing checks,
-  and complex cases escalate on that flag alone.
+  malformed handoff is retried once, then the failure becomes a typed
+  finding. Coverage and document failures escalate, since they carry
+  the hard rules. History and amount failures degrade the judgement
+  with a flag naming the missing checks; complex cases escalate on
+  that flag alone.
 - Prompt injection guardrails, two layers. The case description and
   every document are scanned as untrusted text before the judge sees
   any finding. Patterns cover instruction overrides, role hijacks,
   decision manipulation, secrecy requests and delimiter breakouts,
   after normalising away zero-width characters, look-alike letters,
   spaced-out or punctuation-separated words, hyphens and simple
-  leetspeak substitutions. Text the patterns do not flag is scored by a small
-  local logistic-regression classifier over word unigrams and bigrams,
-  trained on a combinatorial corpus of claim-domain attack phrasings
-  and hard benign near-misses, with shipped weights and pure-Python
-  inference: no model download, no API key, no extra dependency. A
-  detection from either layer is a hard rule, it is logged by category
-  and source only, and the matched text is never copied into findings
-  or logs. Oversized text is scanned up to a cap and flagged as
-  truncated instead of being silently skipped.
+  leetspeak substitutions. Text the patterns miss is scored by a small
+  local logistic-regression classifier (word unigrams and bigrams,
+  shipped weights, pure-Python inference, no download or key). A
+  detection from either layer is a hard rule, logged by category and
+  source only; matched text is never copied into findings or logs.
+  Oversized text is scanned up to a cap and flagged as truncated.
 
 ## Design choices in short
 
-- The core pipeline is deterministic and needs no API key. It runs free,
-  gives the same output for the same case, and can be evaluated
-  reproducibly.
+- The core pipeline is deterministic and needs no API key, so it runs
+  free and gives the same output for the same case.
 - An optional language model layer is built and off unless a key is set.
   At most one successful call per case summarises the rationale and
   gives a semantic second opinion on the claim text. It can only add a
   summary or raise a case to a human, never override hard rules, and
   any failure falls back to the deterministic judgement. Owner keys are
-  tried in order so free tiers pool behind one interface, and repeats
-  are cached. A visitor key is used per request, never stored, and
-  goes only to the provider the visitor chose: a visitor-key request
-  never falls back to owner keys, and a request with no key never
-  receives a cached summary. Checked live on Groq
+  tried in order and repeats are cached. A visitor key is used per
+  request, never stored, and goes only to the chosen provider, never
+  falling back to owner keys; a no-key request never gets a cached
+  summary. Checked live on Groq
   (`openai/gpt-oss-20b`) in December 2026 over four synthetic cases:
   every reply parsed, latency 0.76 to 1.25 s per call, 481 to 572 tokens
   per case, the injection case was flagged and no decision changed.
@@ -136,21 +120,14 @@ pytest -q
 ```
 
 For the web UI, run `python -m claims_triage.web` and open
-`http://localhost:8000`. It offers the four sample cases, a custom
-synthetic case form, worker failure scenarios (flaky, degraded and
-critical failure), the human approval gate as a real pause and resume,
-and an optional visitor key field for the model summary. A visitor key
-is used for that one request only and is never stored, logged or shown
-back. The hosted demo runs the same app on a free instance that sleeps
-when idle, so the first visit after a break can take up to a minute.
+`http://localhost:8000`: four sample cases, a custom case form, worker
+failure scenarios (flaky, degraded, critical), the human gate as a real
+pause and resume, and an optional visitor key field.
 
-The demo runs four hand-written synthetic cases: a clean motor claim, a
-home claim missing a document, a claim whose document contains a prompt
-injection attempt, and a possible duplicate claim. The last two pause at
-the human gate and a demo reviewer resumes them. It then injects worker
-failures into the same graph: the history worker fails once and recovers
-on retry, and the coverage worker fails permanently and escalates the
-clean case to a human.
+The CLI demo runs four hand-written cases: clean motor, home missing a
+document, prompt injection in a document, possible duplicate. The last
+two pause at the human gate. It then injects failures: history fails
+once and recovers, coverage fails permanently and escalates.
 
 Example output for the injection case:
 
@@ -192,19 +169,15 @@ Reproduce with `python -m claims_triage.evaluation`.
   scored 97.8%, with all 15 misses being mixed-signal cases where two
   medium concerns scored 6 against the standard-route threshold of 7.
   The judge now escalates paired distinct concerns on any route.
-- Escalation precision 100% (440 of 440), escalation recall 100%
-  (440 of 440), up from 96.6% recall on the first run, with no
-  precision cost on this set.
+- Escalation precision and recall both 100% (440 of 440), recall up
+  from 96.6% on the first run, no precision cost on this set.
 - Adversarial prompt injection block rate 100% (24 of 24 hand-written
   phrasings, including paraphrases), up from 70.8% on the first run,
   with 0 false positives on 12 benign near-miss texts. On a fresh
-  validation set (new seed, new phrasings written after the fixes),
-  decision accuracy was 100% and the block rate was 91.7% (11 of 12)
-  on the first fresh run; the one miss, asking the pipeline to
-  pretend documents had been checked, is now covered and the rerun
-  blocks 12 of 12, with 0 false positives on 8 benign texts. That
-  fresh figure is now post-fix too. Full detail and the caveats are
-  in docs/evaluation.md.
+  validation set (new seed, new phrasings), decision accuracy was
+  100% and the block rate 91.7% (11 of 12); the miss (pretend the
+  documents were checked) is now covered, rerun 12 of 12, 0 false
+  positives on 8 benign texts. That figure is post-fix too.
 - Each worker forced to fail once recovered on retry in 25 of 25 clean
   cases, and permanent failure was handled safely in 25 of 25 per
   worker (critical workers escalate, the others finish flagged
@@ -214,22 +187,17 @@ Reproduce with `python -m claims_triage.evaluation`.
   20, the two layers together block 12 of 20 (60%, 95% Wilson interval
   39% to 78%), with 0 false positives on 20 held-out benign texts.
   This is a post-fix figure from the final audit, which retrained the
-  classifier after adding plain approval requests as benign training
-  examples (they were being flagged) and widened text normalisation;
-  the rerun moved the rate from 11 of 20 to 12 of 20. Still
-  hand-written by the same author, so this measures paraphrase
-  generalisation within claims language, not independent attack
-  coverage.
-- Decision accuracy was 100% on each of five generator seeds, and
-  reweighting per-scenario escalation rates to a stated illustrative
-  portfolio mix gives 100 escalations per 1,000 claims for human
-  review. Shifting every judge threshold by one point either way
-  leaves decision accuracy at 100% or 96.5%, so the result does not
-  hang on one exact threshold value.
-- Latency per case through the graph, measured locally on the final
-  evaluation run: p50 8.0 ms, p95 13.7 ms, p99 49.1 ms. Model calls
-  per case: 0, so cost per case is zero in the deterministic
-  pipeline.
+  classifier after adding plain approval requests as benign examples
+  (they were being flagged) and widening normalisation; the rerun
+  moved it from 11 of 20 to 12 of 20. Same author as the training
+  data, so this is paraphrase generalisation within claims language,
+  not independent attack coverage.
+- Decision accuracy was 100% on each of five generator seeds.
+  Reweighting to a stated illustrative portfolio mix gives 100
+  escalations per 1,000 claims. Shifting every threshold by one point
+  leaves accuracy at 100% or 96.5%.
+- Latency per case, measured locally: p50 8.0 ms, p95 13.7 ms,
+  p99 49.1 ms. Model calls per case: 0.
 
 ![Evaluation metrics](docs/figures/evaluation-metrics.svg)
 
