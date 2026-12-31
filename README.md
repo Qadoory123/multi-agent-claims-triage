@@ -105,7 +105,7 @@ judge ------------ combines findings, applies hard rules, decides:
   goes only to the provider the visitor chose: a visitor-key request
   never falls back to owner keys, and a request with no key never
   receives a cached summary. Checked live on Groq
-  (`openai/gpt-oss-20b`) on 29 December 2026 over four synthetic cases:
+  (`openai/gpt-oss-20b`) in December 2026 over four synthetic cases:
   every reply parsed, latency 0.76 to 1.25 s per call, 481 to 572 tokens
   per case, the injection case was flagged and no decision changed.
   That is a wiring check on a tiny sample, not a quality benchmark;
