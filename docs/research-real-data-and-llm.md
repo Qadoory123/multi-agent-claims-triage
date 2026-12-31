@@ -1,16 +1,14 @@
 # Real data and free LLM research
 
-Two questions were searched hard: is there real claims data this
-project can honestly use, and is there a real LLM layer that runs for
-free. Short answers: yes for a narrow external check, and yes as an
-optional layer with a key, no as an uncapped free backbone.
+Is there real claims data this project can honestly use, and a real
+LLM layer that runs free? Yes for a narrow external check, and yes as
+an optional layer with a key. No as an uncapped free backbone.
 
 ## Real data
 
-No public dataset gives real claim documents, coverage wording,
-history, amount and a trustworthy fraud label together. Fraud-labelled
-sets are mostly old, categorical and weakly documented. Clean real
-datasets are policy portfolios with no fraud label.
+No public set has documents, coverage wording, history, amount and a
+trustworthy fraud label together. Fraud sets are old and weakly
+documented; clean real sets are portfolios with no fraud label.
 
 | Candidate | Real, period, size | Licence verified at source | Verdict |
 | --- | --- | --- | --- |
@@ -26,19 +24,15 @@ datasets are policy portfolios with no fraud label.
 
 ### External check implemented
 
-`scripts/external_check.py` runs aggregate statistics on the Spanish
-portfolio: claim rate, repeat-claim rate, next-year claim rate by
-prior-year claim count (lagged, so no leakage from history columns
-that may include the current year), claim cost relative to premium,
-and cost concentration. It checks whether the history and amount
-signals behave sensibly on a real book. It does not validate fraud
-detection, coverage rules or document checks, because the data has
-none of those, and the documents worker stays not externally
-evaluated. Raw data is never committed; only aggregates are reported,
-with CC BY attribution. Tests use a tiny fixture and never touch the
-network. The file host bot-checks some scripted downloads, so the
-documented fallback is downloading the CSV in a browser and passing
-its path.
+`scripts/external_check.py` computes aggregates on the Spanish
+portfolio: claim rate, repeat claims, next-year claim rate by
+prior-year count (lagged, no leakage), claim cost against premium,
+cost concentration. It checks history and amount signal behaviour
+only. No fraud label or documents in the data, so fraud, coverage and
+document checks stay externally unevaluated. Raw data never committed,
+aggregates only with CC BY attribution. Tests use a tiny fixture, no
+network. The host bot-checks scripted downloads; fallback is
+downloading the CSV in a browser and passing its path.
 
 ### External check results
 
@@ -58,27 +52,20 @@ Data, doi:10.17632/5cxyb5fp4f.2, CC BY 4.0.
 | Share of claim cost from top decile of claimants | 57.3% |
 | Loss ratio, total claim cost / total premium | 48.6% |
 
-What this does and does not show. The amount signal behaves as
-expected on real data: claim cost is heavy-tailed relative to
-premium, the median claimant costs about one annual premium, the
-top decile of claimants carries 57.3% of cost, and the book loss
-ratio is 48.6%. The history signal is only partly supported:
-contracts with two or more claims in a year claim again the next
-year 50.9% of the time, but the 0 and 1 prior buckets are inverted
-(1.5% against 0.6%) and claim rates fall sharply by renewal year,
-so period and observation-window effects confound the lagged
-comparison. The lifetime history column was not used as a
-predictor: it is constant per contract and includes later years,
-so using it would leak. This is a signal-behaviour check on a
-Spanish motor portfolio from 2015 to 2018 with no fraud label and
-no documents, not triage accuracy.
+Amount signal behaves as expected: heavy tail, median claimant about
+one annual premium, top decile carrying 57.3% of cost, loss ratio
+48.6%. History is only partly supported: two or more claims claim
+again 50.9% of the time, but the 0 and 1 prior buckets are inverted
+(1.5% against 0.6%) and rates fall by renewal year, so period effects
+confound the comparison. The lifetime history column was not used; it
+is constant per contract and includes later years, so it leaks. Signal
+behaviour on a 2015 to 2018 Spanish motor book, not triage accuracy.
 
 ## Free LLM routes
 
-There is no genuinely free, high-volume, production-grade hosted LLM
-API that can sit uncapped behind a public demo at zero spend. Several
-routes free-tier guides still list were removed recently. Sized at one
-call per case, about 800 input and 150 output tokens:
+No free hosted LLM API can sit uncapped behind a public demo at zero
+spend. Several routes guides still list were removed recently. Sized
+at one call per case, about 800 input and 150 output tokens:
 
 | Route | Free limit | Key | Data use | Verdict |
 | --- | --- | --- | --- | --- |
@@ -97,27 +84,22 @@ call per case, about 800 input and 150 output tokens:
 
 ### Layer implemented
 
-`claims_triage.llm_layer` is the optional layer, off unless a key is
-present: at most one successful call per case, short prompt, output
-capped, temperature 0, owner providers tried in order (Gemini, Groq
-GPT OSS 20B, Groq GPT OSS 120B, OpenRouter, Cloudflare, keyless
-Pollinations only with `LLM_KEYLESS=on`), exact repeats served from a
-cache keyed by prompt and key scope, visitor key used per request,
-never stored or logged, and sent only to the provider the visitor
-chose with no fallback to owner keys or the keyless route, untrusted
-claim text wrapped as data. The model may add a plain summary or raise a case to
-a human. It can never approve, downgrade an escalation or override a
-hard rule. Timeout, quota error or malformed reply falls back to the
-deterministic judgement. Tests use fake providers for success, quota
-fallback, timeout, malformed output, cache and no-key paths.
+`claims_triage.llm_layer`, off unless a key is present. At most one
+successful call per case, output capped, temperature 0, owner
+providers in order (Gemini, Groq GPT OSS 20B, Groq GPT OSS 120B,
+OpenRouter, Cloudflare, keyless Pollinations only with
+`LLM_KEYLESS=on`), exact repeats cached by prompt and key scope.
+Visitor key per request, never stored or logged, sent only to the
+chosen provider. Claim text wrapped as data. The model can add a
+summary or raise to a human, never approve or override a hard rule.
+Timeout, quota error or malformed reply falls back to deterministic.
+Tests use fake providers.
 
 ### Live Groq check
 
-The project owner created a free Groq key and the layer was run live
-through the real prompt, parsing and escalation-only rule on four
-synthetic cases: clean, missing documents, prompt injection in a
-document, and a borderline high-amount case with prior claims. Model
-`openai/gpt-oss-20b`, confirmed present in the account model list.
+Run live on a free Groq key, real prompt and parsing, four synthetic
+cases: clean, missing documents, injection in a document, borderline
+high amount with priors. Model `openai/gpt-oss-20b`.
 
 | Measure | Result |
 | --- | --- |
@@ -129,18 +111,12 @@ document, and a borderline high-amount case with prior claims. Model
 | Decisions changed by the model | None. The injection case was already escalated by hard rule |
 | Quota used | 5 chat calls and 2 model-list calls of about 100 requests/day/model |
 
-Summaries were accurate two-sentence restatements of the case and
-decision. One weak point showed up: reasoning tokens count against
-the output cap, completion ran 156 to 220 tokens for a short reply,
-and the 120B call hit the old 220 cap. The cap is now 400. The 20B
-model stays the default: same parsed outcome and injection flag as
-120B on this sample, fewer tokens, and because Groq free limits are
-per model, the 120B entry behind it is a second daily pool on the
-same key when the 20B quota ends. A simulated timeout with an empty
-cache fell back to the deterministic judgement unchanged.
+Summaries were accurate two-sentence restatements. Reasoning tokens
+count against the output cap (completion 156 to 220 tokens; 120B hit
+the old 220 cap, now 400). 20B stays default: same outcome, fewer
+tokens, and 120B behind it is a second daily pool since Groq limits
+are per model. Simulated timeout fell back unchanged.
 
-Limits: five calls on hand-written synthetic cases prove the wiring,
-parsing, latency and quota cost, not summary quality at scale, not
-injection detection rates, and not behaviour under quota exhaustion.
-Exact free quotas still need watching in the Groq console, since
-published limits can change.
+Five calls prove wiring, parsing, latency and quota cost, not summary
+quality at scale or behaviour under quota exhaustion. Published limits
+can change; watch the Groq console.
